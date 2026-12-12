@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 26ea37cbc95c6fa49ae30b4b139d5ab5, type: 3}
+  m_Name: Task_S03_Pulley
+  m_EditorClassIdentifier: Assembly-CSharp::LiftTask
+  taskId: s03_pulley
+  loadMass: 50
+  height: 2
+  maxEffort: 1200
+  handSpeed: 0.5
+  maxLoadSpeed: 0.5
+  maxHandPath: 5

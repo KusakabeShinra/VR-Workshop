@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+using Object = UnityEngine.Object;
+
+public static class ProjectValidator
+{
+    private static readonly List<string> Errors = new();
+    private static readonly List<string> Warnings = new();
+
+    [MenuItem("Tools/VR Workshop/Validate Main Scenes")]
+    public static void ValidateAll()
+    {
+        foreach (var scenePath in new[]
+                 {
+                     BuilderPaths.Scenes + "/Main_Stage2.unity",
+                     BuilderPaths.Scenes + "/Main_Stage3.unity",
+                     BuilderPaths.Scenes + "/Main_Stage4.unity",
+                     BuilderPaths.Scenes + "/Main_Stage5.unity"
+                 })
+        {
+            ValidateScene(scenePath);
+            if (Errors.Count > 0) break;
+        }
+    }
+
+    public static void ValidateStage5() => ValidateScene(BuilderPaths.Scenes + "/Main_Stage5.unity");
+
+    private static void ValidateScene(string scenePath)
+    {
+        Errors.Clear();
+        Warnings.Clear();
+
+        var scene = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Single);
+        var roots = scene.GetRootGameObjects();
+        var all = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true)).ToArray();
+
+        Debug.Log($"[Validate] ===== {scenePath} =====");
+
+        int missingScripts = 0;
+        foreach (var t in all)
+        {
+            foreach (var component in t.GetComponents<MonoBehaviour>())
+            {
+                if (component != null) continue;
+                missingScripts++;
+                Errors.Add($"Missing script on '{t.name}' (path: {GetPath(t)})");
+            }
+        }
+        if (missingScripts > 0) Errors.Add($"Missing scripts: {missingScripts}");
+
+        ValidateStructure();
+        ValidateFonts();
+        ValidateUiPrefabs();
+        ValidateStageGraph(roots);
+        ValidateLogic();
+        ValidateUi(roots);
+        ValidateScreens(roots, all);
+        ValidateMechanics(roots, all);
+        ValidateHighlights(roots);
+        ValidateEnvironment(roots, all);
+
+        foreach (var warning in Warnings) Debug.LogWarning("[Validate] " + warning);
+        foreach (var error in Errors) Debug.LogError("[Validate] " + error);
+        Debug.Log($"[Validate] {scenePath}: ошибок {Errors.Count}, предупреждений {Warnings.Count}");
+
+        if (Errors.Count > 0)
+            throw new InvalidOperationException($"Валидация {scenePath} не пройдена: {Errors.Count} ошибок");
+    }
+
+    private static void ValidateStructure()
+    {
+        if (!AssetDatabase.IsValidFolder(BuilderPaths.Materials))
+            Errors.Add($"Нет папки материалов: {BuilderPaths.Materials}");
+
+        if (!AssetDatabase.IsValidFolder(BuilderPaths.ExternalAssets))
+            Errors.Add($"Нет папки сторонних ассетов: {BuilderPaths.ExternalAssets}");
+
+        int materialCount = 0;
+        foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { BuilderPaths.Ress }))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) continue;
+            materialCount++;
+            if (!path.StartsWith(BuilderPaths.Materials + "/", StringComparison.Ordinal))
+                Errors.Add($"Материал вне Materials Library: {path}");
+        }
+
+        if (materialCount == 0)
+            Errors.Add("В Materials Library нет ни одного .mat");
+    }
+
+    private static void ValidateFonts()
+    {
+        foreach (var path in new[] { BuilderPaths.Fonts + "/FA_UI.asset", BuilderPaths.Fonts + "/FA_Title.asset" })
+        {
+            var font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+            if (font == null)
+            {
+                Errors.Add($"Не найден TMP Font Asset: {path}");
+                continue;
+            }
+
+            if (font.sourceFontFile == null) Warnings.Add($"{font.name}: не задан sourceFontFile");
+            if (font.material == null) Errors.Add($"{font.name}: нет материала");
+            if (font.atlasTextures == null || font.atlasTextures.Length == 0 || font.atlasTextures[0] == null)
+                Errors.Add($"{font.name}: нет атласа");
+        }
+    }
+
+    private static void ValidateStageGraph(GameObject[] roots)
+    {
+        var manager = FindOne<StageManager>(roots, "StageManager");
+        var assistant = FindOne<AssistantController>(roots, "AssistantController");
+        if (manager == null || assistant == null) return;
+
+        var serialized = new SerializedObject(manager);
+        var stages = serialized.FindProperty("_stages");
+        if (stages == null)
+        {
+            Errors.Add("StageManager: нет списка _stages");
+            return;
+        }
+
+        if (stages.arraySize != 6) Errors.Add($"StageManager: этапов {stages.arraySize}, ожидалось 6");
+        var ids = new List<string>();
+        for (int i = 0; i < stages.arraySize; i++)
+        {
+            var data = stages.GetArrayElementAtIndex(i).FindPropertyRelative("data").objectReferenceValue as StageData;
+            if (data == null)
+            {
+                Errors.Add($"StageManager: этап {i} без StageData");
+                continue;
+            }
+            ids.Add(data.stageId);
+            foreach (var lineId in data.entryLineIds)
+                if (!assistant.HasLine(lineId))
+                    Errors.Add($"StageManager {data.stageId}: нет реплики '{lineId}'");
+        }
+        if (string.Join(",", ids) != "S01,S02,S03,S04,S05,S06")
+            Errors.Add($"Порядок этапов: {string.Join(",", ids)}");
+
+        var assistantSerialized = new SerializedObject(assistant);
+        if (assistantSerialized.FindProperty("_library").objectReferenceValue == null)
+            Errors.Add("AssistantController: не назначена библиотека реплик");
+        if (assistantSerialized.FindProperty("_subtitleText").objectReferenceValue == null)
+            Errors.Add("AssistantController: не назначен текст субтитров");
+        if (assistantSerialized.FindProperty("_audioSource").objectReferenceValue == null)
+            Errors.Add("AssistantController: не назначен AudioSource");
+    }
+
+    private static void ValidateLogic()
+    {
+        var leverNear = LoadData<MechanismPart>("Parts", "Part_LeverNear");
+        var leverFar = LoadData<MechanismPart>("Parts", "Part_LeverFar");
+        var gearSmallBig = LoadData<MechanismPart>("Parts", "Part_GearSmallBig");
+        var gearBigSmall = LoadData<MechanismPart>("Parts", "Part_GearBigSmall");
+        var pulley = LoadData<MechanismPart>("Parts", "Part_Pulley2");
+        var taskLever = LoadData<LiftTask>("Tasks", "Task_S02_Lever");
+        var taskGears = LoadData<LiftTask>("Tasks", "Task_S03_Gears");
+        var taskMain = LoadData<LiftTask>("Tasks", "Task_S05_Main");
+        var taskTransfer = LoadData<LiftTask>("Tasks", "Task_S06_Transfer");
+        if (leverNear == null || leverFar == null || gearSmallBig == null || gearBigSmall == null ||
+            pulley == null || taskLever == null || taskGears == null || taskMain == null || taskTransfer == null)
+            return;
+
+        Expect("S02 · lever_near", MechanismModel.Evaluate(leverNear.effortMultiplier, taskLever).result, LiftResult.Ok);
+        Expect("S02 · lever_far", MechanismModel.Evaluate(leverFar.effortMultiplier, taskLever).result, LiftResult.TooHeavy);
+        Expect("S03 · gear_small_big", MechanismModel.Evaluate(gearSmallBig.effortMultiplier, taskGears).result, LiftResult.Ok);
+        Expect("S03 · gear_big_small", MechanismModel.Evaluate(gearBigSmall.effortMultiplier, taskGears).result, LiftResult.TooFast);
+        Expect("S03 · pulley_2", MechanismModel.Evaluate(pulley.effortMultiplier, taskGears).result, LiftResult.Ok);
+
+        float twoParts = leverNear.effortMultiplier * pulley.effortMultiplier;
+        Expect("S05 · две детали", MechanismModel.Evaluate(twoParts, taskMain).result, LiftResult.Ok);
+        Expect("S05 · одна деталь", MechanismModel.Evaluate(leverNear.effortMultiplier, taskMain).result, LiftResult.TooHeavy);
+        Expect("S05 · три детали", MechanismModel.Evaluate(twoParts * pulley.effortMultiplier, taskMain).result, LiftResult.TooFar);
+        Expect("S06 · lever_far", MechanismModel.Evaluate(leverFar.effortMultiplier, taskTransfer).result, LiftResult.Ok);
+        Expect("S06 · lever_near", MechanismModel.Evaluate(leverNear.effortMultiplier, taskTransfer).result, LiftResult.TooFar);
+
+        CheckRules("Rules_S02");
+        CheckRules("Rules_S03");
+        CheckRules("Rules_Lift");
+        CheckRules("Rules_S06");
+
+        foreach (var prefab in new[] { "Screen_Question", "Screen_Journal", "Screen_Result", "Screen_Indicator" })
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(BuilderPaths.UIPrefabs + "/" + prefab + ".prefab");
+            if (asset == null) Errors.Add($"Нет префаба экрана '{prefab}'");
+            else if (asset.GetComponent<Canvas>() == null) Errors.Add($"Префаб '{prefab}': нет Canvas в корне");
+        }
+    }
+
+    private static void CheckRules(string fileName)
+    {
+        var table = LoadData<RuleTable>("Rules", fileName);
+        if (table == null) return;
+        foreach (var key in new[] { "ok", "too_heavy", "too_fast", "too_far" })
+            if (!table.TryGet("lift", key, out _))
+                Errors.Add($"{fileName}: нет правила '{key}'");
+    }
+
+    private static void Expect(string label, LiftResult actual, LiftResult expected)
+    {
+        if (actual != expected)
+            Errors.Add($"{label}: ожидался {expected}, получен {actual}");
+    }
+
+    private static T LoadData<T>(string folder, string name) where T : Object
+    {
+        var path = $"{BuilderPaths.Data}/{folder}/{name}.asset";
+        var asset = AssetDatabase.LoadAssetAtPath<T>(path);
+        if (asset == null) Errors.Add($"Не найден ассет: {path}");
+        return asset;
+    }
+
+    private static void ValidateUiPrefabs()
+    {
+        var screenBase = LoadPrefab("Screen_Base");
+        if (screenBase != null)
+        {
+            if (screenBase.GetComponent<Canvas>() == null) Errors.Add("Screen_Base: нет Canvas");
+            if (screenBase.GetComponent<CanvasGroup>() == null) Errors.Add("Screen_Base: нет CanvasGroup");
+            if (screenBase.GetComponent<TrackedDeviceGraphicRaycaster>() == null)
+                Errors.Add("Screen_Base: нет TrackedDeviceGraphicRaycaster");
+            else if (screenBase.GetComponent<TrackedDeviceGraphicRaycaster>().blockingMask.value != ~0)
+                Errors.Add("Screen_Base: Blocking Mask не All");
+            if (screenBase.GetComponent<UIScreen>() == null) Errors.Add("Screen_Base: нет UIScreen");
+            var rect = screenBase.GetComponent<RectTransform>();
+            if (rect != null && (rect.sizeDelta.x < 1000f || rect.sizeDelta.y < 600f))
+                Errors.Add($"Screen_Base: размер {rect.sizeDelta}, ожидался 1000 × 600");
+            CheckCanvasScale(screenBase, "Screen_Base");
+        }
+
+        var option = LoadPrefab("Button_Option");
+        if (option != null)
+        {
+            var rect = option.GetComponent<RectTransform>();
+            if (rect != null && rect.sizeDelta.y < 90f)
+                Errors.Add($"Button_Option: высота {rect.sizeDelta.y} px меньше 90");
+            if (option.GetComponent<Button>() == null) Errors.Add("Button_Option: нет Button");
+            if (option.GetComponent<Image>() == null) Errors.Add("Button_Option: нет Image");
+            if (option.GetComponentInChildren<TMP_Text>(true) == null) Errors.Add("Button_Option: нет TMP_Text");
+            if (option.GetComponent<UIButtonRelay>() == null) Errors.Add("Button_Option: нет UIButtonRelay");
+        }
+
+        var panel = LoadPrefab("Panel_Value");
+        if (panel != null)
+        {
+            if (panel.GetComponent<ValueDisplay>() == null) Errors.Add("Panel_Value: нет ValueDisplay");
+            if (panel.GetComponentInChildren<TMP_Text>(true) == null) Errors.Add("Panel_Value: нет TMP_Text");
+            if (panel.GetComponent<Image>() == null) Errors.Add("Panel_Value: нет Image");
+        }
+
+        var question = LoadPrefab("Screen_Question");
+        if (question != null)
+        {
+            if (question.GetComponent<QuestionScreen>() == null) Errors.Add("Screen_Question: нет QuestionScreen");
+            int buttons = question.GetComponentsInChildren<Button>(true).Length;
+            if (buttons < 4) Errors.Add($"Screen_Question: кнопок {buttons}, ожидалось не меньше 4");
+            ValidateScreenPrefab(question, "Screen_Question");
+        }
+
+        var journal = LoadPrefab("Screen_Journal");
+        if (journal != null)
+        {
+            if (journal.GetComponent<JournalScreen>() == null)
+                Errors.Add("Screen_Journal: нет JournalScreen");
+            ValidateScreenPrefab(journal, "Screen_Journal");
+            int rows = journal.GetComponentsInChildren<TMP_Text>(true).Count(t => t.name.StartsWith("Row"));
+            if (rows < 6) Errors.Add($"Screen_Journal: строк {rows}, ожидалось не меньше 6");
+        }
+
+        var result = LoadPrefab("Screen_Result");
+        if (result != null)
+        {
+            if (result.GetComponent<ResultScreen>() == null)
+                Errors.Add("Screen_Result: нет ResultScreen");
+            ValidateScreenPrefab(result, "Screen_Result");
+        }
+
+        var indicator = LoadPrefab("Screen_Indicator");
+        if (indicator != null)
+        {
+            int panels = indicator.GetComponentsInChildren<ValueDisplay>(true).Length;
+            if (panels < 3) Errors.Add($"Screen_Indicator: панелей значений {panels}, ожидалось 3");
+        }
+    }
+
+    private static void ValidateScreenPrefab(GameObject prefab, string label)
+    {
+        CheckCanvasScale(prefab, label);
+
+        foreach (var text in prefab.GetComponentsInChildren<TMP_Text>(true))
+        {
+            if (text.font == null) Errors.Add($"{label}/{text.name}: не назначен TMP-шрифт");
+            if (text.fontSize < 36f)
+                Errors.Add($"{label}/{text.name}: шрифт {text.fontSize} px меньше 36");
+            if (text.name == "Title" && text.fontSize < 48f)
+                Errors.Add($"{label}/{text.name}: заголовок {text.fontSize} px меньше 48");
+        }
+
+        var raycaster = prefab.GetComponent<TrackedDeviceGraphicRaycaster>();
+        if (raycaster != null && raycaster.blockingMask.value != ~0)
+            Errors.Add($"{label}: Blocking Mask {raycaster.blockingMask.value}, ожидался All");
+
+        foreach (var button in prefab.GetComponentsInChildren<Button>(true))
+        {
+            var rect = button.GetComponent<RectTransform>();
+            if (rect != null && rect.rect.height < 90f)
+                Errors.Add($"{label}/{button.name}: кнопка {rect.rect.height} px ниже 90");
+            if (button.targetGraphic == null)
+                Errors.Add($"{label}/{button.name}: не задан Target Graphic");
+        }
+    }
+
+    private static void CheckCanvasScale(GameObject prefab, string label)
+    {
+        var rect = prefab.GetComponent<RectTransform>();
+        if (rect == null)
+        {
+            Errors.Add($"{label}: нет RectTransform");
+            return;
+        }
+
+        var scale = rect.localScale;
+        if (Mathf.Abs(scale.x - 0.001f) > 0.0001f || Mathf.Abs(scale.y - 0.001f) > 0.0001f)
+            Errors.Add($"{label}: масштаб {scale}, ожидался 0,001");
+    }
+
+    private static GameObject LoadPrefab(string name)
+    {
+        var path = BuilderPaths.UIPrefabs + "/" + name + ".prefab";
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (prefab == null) Errors.Add($"Не найден префаб: {path}");
+        return prefab;
+    }
+
+    private static void ValidateUi(GameObject[] roots)
+    {
+        var eventSystems = roots.SelectMany(r => r.GetComponentsInChildren<EventSystem>(true)).ToArray();
+        if (eventSystems.Length != 1)
+            Errors.Add($"EventSystem: найдено {eventSystems.Length}, ожидался 1");
+        else
+        {
+            var eventSystem = eventSystems[0].gameObject;
+            if (eventSystem.GetComponent<XRUIInputModule>() == null)
+                Errors.Add("EventSystem: нет XRUIInputModule");
+            if (eventSystem.GetComponent<StandaloneInputModule>() != null)
+                Errors.Add("EventSystem: лишний StandaloneInputModule");
+        }
+
+        var canvases = roots.SelectMany(r => r.GetComponentsInChildren<Canvas>(true)).ToArray();
+        foreach (var canvas in canvases)
+        {
+            if (canvas.renderMode != RenderMode.WorldSpace)
+                Warnings.Add($"{canvas.name}: Render Mode не World Space");
+            var raycaster = canvas.GetComponent<TrackedDeviceGraphicRaycaster>();
+            if (raycaster == null)
+                Errors.Add($"{canvas.name}: нет TrackedDeviceGraphicRaycaster");
+            else if (raycaster.blockingMask.value != ~0)
+                Errors.Add($"{canvas.name}: Blocking Mask не All");
+            if (canvas.worldCamera == null)
+                Warnings.Add($"{canvas.name}: не задана Event Camera");
+            var scale = canvas.transform.localScale;
+            if (Mathf.Abs(scale.x - 0.001f) > 0.0001f)
+                Errors.Add($"{canvas.name}: масштаб {scale}, ожидался 0,001");
+        }
+
+        var rays = roots.SelectMany(r => r.GetComponentsInChildren<XRRayInteractor>(true)).ToArray();
+        if (rays.Length == 0) Errors.Add("Нет XRRayInteractor в сцене");
+        foreach (var ray in rays)
+            if (!ray.enableUIInteraction)
+                Errors.Add($"{ray.name}: Enable UI Interaction выключен");
+    }
+
+    private static void ValidateScreens(GameObject[] roots, Transform[] all)
+    {
+        var question = FindOne<QuestionScreen>(roots, "QuestionScreen");
+        var journal = FindOne<JournalScreen>(roots, "JournalScreen");
+        var result = FindOne<ResultScreen>(roots, "ResultScreen");
+        var runner = FindOne<QuestionRunner>(roots, "QuestionRunner");
+        var presenter = FindOne<ScenarioPresenter>(roots, "ScenarioPresenter");
+        var flow = FindOne<StageFlow>(roots, "StageFlow");
+        if (question == null) Errors.Add("Нет QuestionScreen");
+        if (journal == null) Errors.Add("Нет JournalScreen");
+        if (result == null) Errors.Add("Нет ResultScreen");
+        if (runner == null) Errors.Add("Нет QuestionRunner");
+        if (presenter == null) Errors.Add("Нет ScenarioPresenter");
+        if (flow == null) Errors.Add("Нет StageFlow");
+
+        foreach (var text in roots.SelectMany(r => r.GetComponentsInChildren<TMP_Text>(true)))
+            if (text.font == null)
+                Errors.Add($"{text.name}: не назначен TMP-шрифт");
+
+        var screens = new Component[] { question, journal, result };
+        foreach (var go in screens.Where(c => c != null).Select(c => c.gameObject))
+        {
+            var status = PrefabUtility.GetPrefabInstanceStatus(go);
+            if (status != PrefabInstanceStatus.Connected)
+                Errors.Add($"{go.name}: экран не является prefab instance ({status})");
+            if (go.GetComponent<CanvasGroup>() == null)
+                Errors.Add($"{go.name}: нет CanvasGroup");
+        }
+
+        foreach (var id in new[]
+                 {
+                     "screen_indicator", "screen_journal", "screen_scheme", "screen_question"
+                 })
+        {
+            if (!all.Any(t => t.name == id)) Errors.Add($"Нет объекта экрана '{id}'");
+        }
+
+        if (runner != null)
+        {
+            var so = new SerializedObject(runner);
+            if (so.FindProperty("_set").objectReferenceValue == null) Errors.Add("QuestionRunner: нет QuestionSet");
+            if (so.FindProperty("_screen").objectReferenceValue == null) Errors.Add("QuestionRunner: нет QuestionScreen");
+        }
+    }
+
+    private static void ValidateMechanics(GameObject[] roots, Transform[] all)
+    {
+        var lift = FindOne<LiftMechanic>(roots, "LiftMechanic");
+        var journal = FindOne<JournalService>(roots, "JournalService");
+        var stats = FindOne<AttemptStats>(roots, "AttemptStats");
+        var outcomes = FindOne<OutcomePlayer>(roots, "OutcomePlayer");
+        var move = FindOne<LoadMover>(roots, "LoadMover");
+        if (lift == null) Errors.Add("Нет LiftMechanic");
+        if (journal == null) Errors.Add("Нет JournalService");
+        if (stats == null) Errors.Add("Нет AttemptStats");
+        if (outcomes == null) Errors.Add("Нет OutcomePlayer");
+        if (move == null) Errors.Add("Нет LoadMover");
+
+        if (lift != null)
+        {
+            var so = new SerializedObject(lift);
+            Check(so, "_rules", "LiftMechanic");
+            Check(so, "_task", "LiftMechanic");
+            Check(so, "_load", "LiftMechanic");
+            Check(so, "_effortText", "LiftMechanic");
+            Check(so, "_pathText", "LiftMechanic");
+            Check(so, "_speedText", "LiftMechanic");
+            var slots = so.FindProperty("_slots");
+            if (slots == null || slots.arraySize != 3)
+                Errors.Add("LiftMechanic: слотов не 3");
+            var setups = so.FindProperty("_stageSetups");
+            if (setups == null || setups.arraySize != 4)
+                Errors.Add("LiftMechanic: настроек этапов не 4");
+        }
+
+        var partHolders = roots.SelectMany(r => r.GetComponentsInChildren<PartHolder>(true)).ToArray();
+        if (partHolders.Length != 5) Errors.Add($"PartHolder: найдено {partHolders.Length}, ожидалось 5");
+        foreach (var holder in partHolders)
+            if (holder.Part == null) Errors.Add($"{holder.name}: не назначена MechanismPart");
+
+        var sockets = roots.SelectMany(r => r.GetComponentsInChildren<FilteredSocket>(true)).ToArray();
+        if (sockets.Length != 3) Errors.Add($"FilteredSocket: найдено {sockets.Length}, ожидалось 3");
+
+        foreach (var id in new[] { "item_load", "item_lever_near", "item_lever_far", "item_gear_small_big",
+                     "item_gear_big_small", "item_pulley_2" })
+        {
+            if (!all.Any(t => t.name == id)) Errors.Add($"Нет объекта '{id}'");
+        }
+
+        foreach (var name in new[] { "socket_slot_1", "socket_slot_2", "socket_slot_3", "btn_test" })
+            if (!all.Any(t => t.name == name)) Errors.Add($"Нет объекта '{name}'");
+    }
+
+    private static void ValidateEnvironment(GameObject[] roots, Transform[] all)
+    {
+        var lighting = roots.FirstOrDefault(r => r.name == "LevelLighting");
+        if (lighting == null)
+            Errors.Add("Нет корневого объекта LevelLighting");
+        else if (lighting.GetComponentsInChildren<Light>(true).Length < 4)
+            Errors.Add("LevelLighting: ожидалось не меньше четырёх источников света");
+
+        foreach (var light in all.Select(t => t.GetComponent<Light>()).Where(l => l != null))
+        {
+            if (lighting != null && light.transform.IsChildOf(lighting.transform)) continue;
+            if (light.GetComponentInParent<EffectTarget>() != null) continue;
+            Errors.Add($"Свет '{light.name}' находится вне LevelLighting");
+        }
+
+        int staticCount = 0;
+        foreach (var t in all)
+        {
+            var flags = GameObjectUtility.GetStaticEditorFlags(t.gameObject);
+            if (flags == 0) continue;
+            staticCount++;
+            if (t.GetComponentInParent<Rigidbody>() != null ||
+                t.GetComponentInParent<XRBaseInteractable>() != null ||
+                t.GetComponentInParent<XRBaseInteractor>() != null)
+                Errors.Add($"Динамический объект '{t.name}' помечен Static");
+        }
+
+        if (staticCount < 20)
+            Errors.Add($"Static-объектов: {staticCount}, ожидалось не меньше 20");
+    }
+
+    private static void ValidateHighlights(GameObject[] roots)
+    {
+        var targets = roots.SelectMany(r => r.GetComponentsInChildren<HighlightTarget>(true)).ToArray();
+        var ids = new HashSet<string>(targets.Where(t => !string.IsNullOrEmpty(t.Id)).Select(t => t.Id));
+        Debug.Log($"[Validate] HighlightTarget ids: {string.Join(", ", ids.OrderBy(x => x))}");
+
+        var stages = AssetDatabase.FindAssets("t:StageData", new[] { BuilderPaths.Data + "/Stages" })
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Select(AssetDatabase.LoadAssetAtPath<StageData>)
+            .Where(data => data != null);
+        foreach (var stage in stages)
+        {
+            foreach (var id in stage.highlightIds)
+                if (!ids.Contains(id))
+                    Errors.Add($"{stage.stageId}: нет HighlightTarget с id '{id}'");
+        }
+    }
+
+    private static void Check(SerializedObject so, string property, string owner)
+    {
+        var found = so.FindProperty(property);
+        if (found == null) Errors.Add($"{owner}: нет поля {property}");
+        else if (found.objectReferenceValue == null) Errors.Add($"{owner}: не назначено {property}");
+    }
+
+    private static string GetPath(Transform t)
+    {
+        var parts = new List<string>();
+        while (t != null)
+        {
+            parts.Add(t.name);
+            t = t.parent;
+        }
+        parts.Reverse();
+        return string.Join("/", parts);
+    }
+
+    private static T FindOne<T>(GameObject[] roots, string label) where T : Component
+    {
+        var item = roots.SelectMany(r => r.GetComponentsInChildren<T>(true)).FirstOrDefault();
+        if (item == null) Errors.Add($"Не найден {label}");
+        return item;
+    }
+}
