@@ -46,7 +46,7 @@
 
 - Подсвеченные объекты — цель текущего этапа.
 - Реплики помощника дублируются субтитрами над роботом.
-- Журнал и схема — на боковых стенах, индикаторы — над верстаком.
+- Журнал и схема — на левой стене, индикаторы — над верстаком.
 
 ## 4. Сценарий
 
@@ -76,8 +76,12 @@ Assets/
     Art/
       Fonts/        FA_UI, FA_Title (TMP + исходные TTF с кириллицей)
     Materials Library/
-      M_*           Wood, Metal, Accent, Danger, Button, Highlight и т.д.
-    External Assets/  пусто: сторонние модели не используются, сцена собрана из примитивов
+      M_*           Wood, Metal, Accent, Danger, Button, Highlight, а также
+                    текстурированные M_Wood_Textured, M_Crate, M_Gear, M_Lever,
+                    M_Rope, M_Ceiling
+    External Assets/
+      Workshop1/    workshop.fbx, lever.fbx, woodbox.fbx, manipulator.fbx,
+                    Real Rope.fbx, их текстуры и OriginalSampleScene.unity
     Audio/          пусто: аудиофайлы не приложены (структура Music/SFX/Voices сохранена)
     Data/
       Lines/        Lines_09 — все реплики помощника
@@ -101,17 +105,19 @@ Assets/
       Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay, …
       Mechanics/    LiftMechanic, MechanismData, OutcomePlayer, JournalService, …
       UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen, …
-      Editor/       WorkshopBuilder, ProjectDataBuilder, ProjectValidator, StageManagerEditor
+      Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
+                    ImportedAssetInspector, ImportedPreview, ScenePreview, StageManagerEditor
   Samples/XR Interaction Toolkit/3.7.0/
 ```
 
 Таблица взаимодействий с ID и событиями: `Docs/interactions.md`.
 
-Корневые объекты сцены: `Workshop` (геометрия и интерактивные объекты),
-`LevelLighting` (направленный свет и три точечных светильника),
-`Devices` (XR Origin и симулятор), `Systems` (менеджеры и механики),
-`Screens` (экраны и эффекты). Неподвижная геометрия мастерской помечена
-Static; свет вынесен в отдельный корень.
+Корневые объекты сцены: `Workshop` (импортированная модель `WorkshopEnvironment`,
+верстак и интерактивные объекты), `LevelLighting` (направленный свет, четыре
+точечных светильника и `Global Volume`), `Devices` (XR Origin и симулятор),
+`Systems` (менеджеры и механики), `Screens` (экраны и эффекты). Неподвижная
+геометрия мастерской помечена Static; встроенный свет импортированной модели
+удалён, всё освещение вынесено в `LevelLighting`.
 
 В Build Settings добавлена только `Main_Stage5.unity` — это финальная сборка.
 `Main_Stage2…4` — копии той же сцены для поэтапной приёмки.
@@ -207,13 +213,16 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
   -executeMethod ScenePreview.CaptureUi -logFile preview_ui.log
 ```
 
-`ScenePreview.Capture` сохраняет общий вид сцены, `ScenePreview.CaptureUi` — экран
-вопроса с реальными текстами на расстоянии 1,5 м. Последняя проверка build12 +
-validate12: 4 сцены, 0 ошибок и 0 предупреждений, 50 статических объектов.
-Оба контрольных кадра сняты без красного тонирования (в `CaptureUi` включён
-только Canvas вопроса). Копии кадров лежат в репозитории.
+`ScenePreview.Capture` сохраняет общий вид сцены и крупный план верстака
+(дополнительно в Temp пишутся виды левой и правой стены, рычагов и крана),
+`ScenePreview.CaptureUi` — экран вопроса с реальными текстами на расстоянии 1,5 м.
+Последняя проверка build24 + validate24: 4 сцены, 0 ошибок и 0 предупреждений,
+276 статических объектов. Контрольные кадры сняты без красного тонирования
+(в `CaptureUi` включён только Canvas вопроса). Копии кадров лежат в репозитории.
 
 ![Общий вид мастерской](Docs/preview.png)
+
+![Крупный план верстака и текстур](Docs/preview_bench.png)
 
 ![Экран вопроса](Docs/preview_ui.png)
 
@@ -252,6 +261,8 @@ validate12: 4 сцены, 0 ошибок и 0 предупреждений, 50 �
 - [x] Экраны: вопрос, журнал, панель значений, итог.
 - [x] Префабы `Screen_Base`, `Button_Option`, `Panel_Value`, `Screen_Question`,
       `Screen_Journal`, `Screen_Result`, `Screen_Indicator` в `Prefabs/UI`.
+- [x] Журнал и схема размещены на левой стене, индикаторы — над верстаком,
+      экран вопроса и итог появляются перед игроком через `ScreenPlacer`.
 - [x] Заголовки 48–58 px, основной текст 36 px и больше, кнопки высотой 100–120 px.
 - [x] Вопросы и итог читаются из ассетов.
 - [x] Кнопки нажимаются лучом (`Enable UI Interaction` включён на обоих лучах).
@@ -278,12 +289,14 @@ validate12: 4 сцены, 0 ошибок и 0 предупреждений, 50 �
 ## 12. Известные ограничения
 
 - Аудиофайлы реплик не приложены: поля `audio` пустые, работают субтитры и паузы.
-- Модели деталей собраны из примитивов (единый стиль, читаемость в VR); при наличии
-  финальных FBX их можно подменить в префабах `SM_*` без изменения логики.
-- Импортированный `workshop1.unitypackage` содержал ~324 МБ моделей, которые не
-  используются ни в одной сцене; по правилу ТЗ о неиспользуемых ассетах они удалены.
-  Папка `External Assets` оставлена пустой, XRI-сэмплы остаются в стандартной
-  `Assets/Samples` (их создаёт Package Manager).
+- Детали собраны из примитивов и импортированных моделей: `item_load` использует
+  `woodbox.fbx`, рычаги — `lever.fbx`, окружение — `workshop.fbx`, кран —
+  `manipulator.fbx`, бухта каната — `Real Rope.fbx`. Логика не зависит от визуала,
+  префабы `SM_*` можно заменить без правки механики.
+- Из `workshop1.unitypackage` используются перечисленные модели и их текстуры;
+  `OriginalSampleScene.unity` оставлена как исходный референс. Неиспользуемые
+  материалы `M_Floor`, `M_Wall`, `M_Metal_Textured` удалены. XRI-сэмплы остаются
+  в стандартной `Assets/Samples` (их создаёт Package Manager).
 - В `Questions_09` три варианта ответа; четвёртый слот `Button_Option` в префабе
   есть, но скрывается в runtime, пока в ассете меньше четырёх вариантов.
 - Экраны — отдельные префабы по композиции `Screen_Base`, не Unity prefab variants.

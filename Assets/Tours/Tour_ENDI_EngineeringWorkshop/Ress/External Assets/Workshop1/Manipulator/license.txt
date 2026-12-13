@@ -1,0 +1,11 @@
+Model Information:
+* title:	KMU-3.7
+* source:	https://sketchfab.com/3d-models/kmu-37-c120510087404422b7f96dd21b680574
+* author:	JarviceOne's (https://sketchfab.com/sob4encko.nickita2002)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "KMU-3.7" (https://sketchfab.com/3d-models/kmu-37-c120510087404422b7f96dd21b680574) by JarviceOne's (https://sketchfab.com/sob4encko.nickita2002) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

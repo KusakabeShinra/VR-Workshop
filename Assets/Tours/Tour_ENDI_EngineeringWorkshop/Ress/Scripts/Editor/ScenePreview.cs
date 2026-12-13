@@ -9,6 +9,11 @@ using UnityEngine.Rendering.Universal;
 public static class ScenePreview
 {
     private const string Output = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview.png";
+    private const string BenchOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview_bench.png";
+    private const string LeftOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview_left.png";
+    private const string LeverOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview_lever.png";
+    private const string RightOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview_right.png";
+    private const string CraneOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_preview_crane.png";
     private const string UiOutput = @"C:\Users\kusakabe\AppData\Local\Temp\opencode\workshop_ui_preview.png";
 
     public static void Capture()
@@ -23,19 +28,42 @@ public static class ScenePreview
         camera.fieldOfView = 70f;
         camera.nearClipPlane = 0.03f;
         camera.farClipPlane = 100f;
-        root.transform.SetPositionAndRotation(new Vector3(0f, 1.7f, 1.1f), Quaternion.Euler(0f, 0f, 0f));
-
-        RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.3f, 0.32f, 0.35f);
-
-        var asset = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
-        camera.targetTexture = asset;
 
         Debug.Log($"[Preview] pipeline={UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.name}, " +
                   $"lightCount={Object.FindObjectsByType<Light>(FindObjectsSortMode.None).Length}");
         foreach (var light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
             if (light != null && light.type == LightType.Directional)
                 Debug.Log($"[Preview] directional '{light.name}' intensity={light.intensity} dir={light.transform.forward}");
+
+        foreach (var question in Object.FindObjectsByType<QuestionScreen>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+            if (question.TryGetComponent<Canvas>(out var canvas)) canvas.enabled = false;
+        foreach (var result in Object.FindObjectsByType<ResultScreen>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+            if (result.TryGetComponent<Canvas>(out var canvas)) canvas.enabled = false;
+
+        RenderTo(camera, new Vector3(0f, 1.65f, -1.5f), Quaternion.Euler(0f, 0f, 0f), Output);
+        RenderTo(camera, new Vector3(-2.1f, 1.62f, 0.7f), Quaternion.Euler(-4f, 0f, 0f), BenchOutput);
+        RenderTo(camera, new Vector3(-3.5f, 1.55f, 1.95f),
+            Quaternion.LookRotation(new Vector3(-3.5f, 1.25f, 3.3f) - new Vector3(-3.5f, 1.55f, 1.95f)), LeverOutput);
+        RenderTo(camera, new Vector3(0f, 1.65f, -1.0f), Quaternion.Euler(0f, -90f, 0f), LeftOutput);
+        RenderTo(camera, new Vector3(0f, 1.65f, -1.0f), Quaternion.Euler(0f, 90f, 0f), RightOutput);
+        RenderTo(camera, new Vector3(0f, 1.65f, -1.0f), Quaternion.Euler(0f, 48f, 0f), CraneOutput);
+
+        Object.DestroyImmediate(root);
+        Debug.Log($"[Preview] Сохранён {Output}");
+        Debug.Log($"[Preview] Сохранён {BenchOutput}");
+        Debug.Log($"[Preview] Сохранён {LeverOutput}");
+        Debug.Log($"[Preview] Сохранён {LeftOutput}");
+        Debug.Log($"[Preview] Сохранён {RightOutput}");
+        Debug.Log($"[Preview] Сохранён {CraneOutput}");
+    }
+
+    private static void RenderTo(Camera camera, Vector3 position, Quaternion rotation, string path)
+    {
+        camera.transform.SetPositionAndRotation(position, rotation);
+        var asset = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
+        camera.targetTexture = asset;
 
         // Первый кадр в batchmode может быть с неинициализированной ambient-пробой.
         camera.Render();
@@ -45,14 +73,12 @@ public static class ScenePreview
         var texture = new Texture2D(asset.width, asset.height, TextureFormat.RGB24, false);
         texture.ReadPixels(new Rect(0f, 0f, asset.width, asset.height), 0, 0);
         texture.Apply();
-        File.WriteAllBytes(Output, texture.EncodeToPNG());
+        File.WriteAllBytes(path, texture.EncodeToPNG());
 
         RenderTexture.active = null;
         camera.targetTexture = null;
-        Object.DestroyImmediate(root);
         Object.DestroyImmediate(asset);
         Object.DestroyImmediate(texture);
-        Debug.Log($"[Preview] Сохранён {Output}");
     }
 
     public static void CaptureUi()

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using Unity.XR.CoreUtils;
 using UnityEditor;
@@ -8,6 +9,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -41,6 +43,12 @@ public static class WorkshopBuilder
         public Material Slot1;
         public Material Slot2;
         public Material Slot3;
+        public Material WoodTexture;
+        public Material Crate;
+        public Material Lever;
+        public Material Gear;
+        public Material Rope;
+        public Material Ceiling;
     }
 
     private sealed class ScreenRefs
@@ -118,8 +126,6 @@ public static class WorkshopBuilder
 
     private static Materials CreateMaterials() => new()
     {
-        Floor = BuilderPaths.GetOrCreateMaterial("M_Floor", new Color(0.16f, 0.18f, 0.20f), 0.1f, 0.25f),
-        Wall = BuilderPaths.GetOrCreateMaterial("M_Wall", new Color(0.38f, 0.40f, 0.42f), 0f, 0.2f),
         Wood = BuilderPaths.GetOrCreateMaterial("M_Wood", new Color(0.48f, 0.30f, 0.15f), 0f, 0.3f),
         Metal = BuilderPaths.GetOrCreateMaterial("M_Metal", new Color(0.56f, 0.59f, 0.62f), 0.8f, 0.55f),
         Dark = BuilderPaths.GetOrCreateMaterial("M_Dark", new Color(0.07f, 0.08f, 0.09f), 0.2f, 0.3f),
@@ -140,7 +146,25 @@ public static class WorkshopBuilder
         Slot2 = BuilderPaths.GetOrCreateMaterial("M_Slot2", new Color(0.10f, 0.55f, 0.75f), 0.3f, 0.4f,
             new Color(0.03f, 0.5f, 0.8f)),
         Slot3 = BuilderPaths.GetOrCreateMaterial("M_Slot3", new Color(0.20f, 0.65f, 0.30f), 0.3f, 0.4f,
-            new Color(0.05f, 0.65f, 0.25f))
+            new Color(0.05f, 0.65f, 0.25f)),
+        WoodTexture = BuilderPaths.GetOrCreateTexturedMaterial("M_Wood_Textured",
+            BuilderPaths.ImportedWorkshop + "/Workshop/textures/TexturesCom_WoodFine0012_seamless_S.jpg",
+            Color.white, 0f, 0.3f, 2f),
+        Crate = BuilderPaths.GetOrCreateTexturedMaterial("M_Crate",
+            BuilderPaths.ImportedWorkshop + "/WoodBox/texures/Material.001_baseColor.jpeg",
+            new Color(0.55f, 0.38f, 0.24f), 0.05f, 0.35f),
+        Lever = BuilderPaths.GetOrCreateTexturedMaterial("M_Lever",
+            BuilderPaths.ImportedWorkshop + "/Lever/aiStandardSurface1_baseColor.png",
+            Color.white, 0.25f, 0.4f),
+        Gear = BuilderPaths.GetOrCreateTexturedMaterial("M_Gear",
+            BuilderPaths.ImportedWorkshop + "/Workshop/textures/MetalBar_1001_BaseColor.png",
+            new Color(0.62f, 0.65f, 0.7f), 0.7f, 0.55f),
+        Rope = BuilderPaths.GetOrCreateTexturedMaterial("M_Rope",
+            BuilderPaths.ImportedWorkshop + "/Workshop/Rope/Rope_Rope_2_BaseColor.png",
+            Color.white, 0f, 0.2f, 3f),
+        Ceiling = BuilderPaths.GetOrCreateTexturedMaterial("M_Ceiling",
+            BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_BaseColor.png",
+            new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f)
     };
 
     private static GameObject BuildAssistantPrefab()
@@ -202,36 +226,51 @@ public static class WorkshopBuilder
         var visual = new GameObject("Visual");
         visual.transform.SetParent(root.transform, false);
 
-        BuilderPaths.Cube("Beam", visual.transform, new Vector3(0f, 0.16f, 0f), new Vector3(1.35f, 0.08f, 0.14f), _materials.Metal);
-        BuilderPaths.Cube("Fulcrum", visual.transform, new Vector3(pivotX, -0.08f, 0f), new Vector3(0.14f, 0.42f, 0.22f), _materials.Accent);
-        BuilderPaths.Cube("Load", visual.transform, new Vector3(0.52f, 0.20f, 0f), new Vector3(0.30f, 0.34f, 0.28f), _materials.Dark);
+        BuilderPaths.Cube("Beam", visual.transform, new Vector3(0f, 0.18f, 0f), new Vector3(1.3f, 0.09f, 0.16f),
+            _materials.Metal);
+        BuilderPaths.Cylinder("Grip", visual.transform, new Vector3(0.52f, 0.18f, 0f),
+            new Vector3(0.1f, 0.3f, 0.1f), _materials.Danger, Quaternion.Euler(0f, 0f, 90f));
+        BuilderPaths.Cube("Fulcrum", visual.transform, new Vector3(pivotX, -0.08f, 0f),
+            new Vector3(0.16f, 0.42f, 0.24f), _materials.Dark);
+        BuilderPaths.Cube("Counterweight", visual.transform, new Vector3(-0.5f, 0.02f, 0f),
+            new Vector3(0.22f, 0.2f, 0.22f), _materials.Crate);
         BuilderPaths.Cylinder("PivotPin", visual.transform, new Vector3(pivotX, 0.16f, 0f),
             new Vector3(0.06f, 0.2f, 0.06f), _materials.Dark, Quaternion.Euler(0f, 0f, 90f));
+
+        var leverAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.ImportedWorkshop + "/Lever/lever.fbx");
+        if (leverAsset != null)
+        {
+            var mechanism = InstantiateImported(leverAsset, visual.transform, "LeverMechanism", 0.9f);
+            ApplyMaterial(mechanism, _materials.Lever);
+            CenterImported(mechanism, new Vector3(pivotX, 0.16f, 0.3f));
+        }
 
         return BuilderPaths.CreatePrefab(root, BuilderPaths.Prefabs + "/Interactables/" + PartPrefabName(itemId) + ".prefab");
     }
 
     private static GameObject BuildGearPrefab(MechanismPart part, string itemId, bool smallDriver)
     {
-        var root = CreatePartRoot(part, itemId, Vector3.zero, new Vector3(0.95f, 0.8f, 0.3f));
+        var root = CreatePartRoot(part, itemId, Vector3.zero, new Vector3(0.9f, 0.62f, 0.3f));
         var visual = new GameObject("Visual");
         visual.transform.SetParent(root.transform, false);
+        visual.transform.localScale = Vector3.one * 0.75f;
 
         BuildGear(visual.transform, "Driver", new Vector3(-0.22f, 0f, 0f), smallDriver ? 0.25f : 0.38f,
-            smallDriver ? _materials.Slot2 : _materials.Accent);
+            _materials.Gear);
         BuildGear(visual.transform, "Driven", new Vector3(0.22f, 0f, 0f), smallDriver ? 0.38f : 0.25f,
-            smallDriver ? _materials.Accent : _materials.Slot2);
+            _materials.Gear);
         BuilderPaths.Cylinder("AxleA", visual.transform, new Vector3(-0.22f, 0f, 0f), new Vector3(0.06f, 0.22f, 0.06f),
-            _materials.Dark, Quaternion.Euler(90f, 0f, 0f));
+            _materials.Gear, Quaternion.Euler(90f, 0f, 0f));
         BuilderPaths.Cylinder("AxleB", visual.transform, new Vector3(0.22f, 0f, 0f), new Vector3(0.06f, 0.22f, 0.06f),
-            _materials.Dark, Quaternion.Euler(90f, 0f, 0f));
+            _materials.Gear, Quaternion.Euler(90f, 0f, 0f));
 
         return BuilderPaths.CreatePrefab(root, BuilderPaths.Prefabs + "/Interactables/" + PartPrefabName(itemId) + ".prefab");
     }
 
     private static void BuildGear(Transform parent, string name, Vector3 center, float radius, Material material)
     {
-        BuilderPaths.Cylinder(name, parent, center, new Vector3(radius, 0.14f, radius), material,
+        BuilderPaths.Cylinder(name, parent, center, new Vector3(radius * 2f, 0.14f, radius * 2f), material,
             Quaternion.Euler(90f, 0f, 0f));
         for (int i = 0; i < 10; i++)
         {
@@ -249,14 +288,19 @@ public static class WorkshopBuilder
         visual.transform.SetParent(root.transform, false);
 
         BuilderPaths.Cylinder("Wheel", visual.transform, new Vector3(0f, 0.18f, 0f), new Vector3(0.26f, 0.16f, 0.26f),
-            _materials.Slot3, Quaternion.Euler(90f, 0f, 0f));
+            _materials.Metal, Quaternion.Euler(90f, 0f, 0f));
         BuilderPaths.Cylinder("WheelAxle", visual.transform, new Vector3(0f, 0.18f, 0f), new Vector3(0.06f, 0.24f, 0.06f),
-            _materials.Dark, Quaternion.Euler(90f, 0f, 0f));
-        BuilderPaths.Cube("Bracket", visual.transform, new Vector3(0f, 0.52f, 0f), new Vector3(0.12f, 0.55f, 0.18f), _materials.Metal);
-        BuilderPaths.Cube("TopBar", visual.transform, new Vector3(0f, 0.8f, 0f), new Vector3(0.55f, 0.08f, 0.18f), _materials.Metal);
-        BuilderPaths.Cylinder("RopeL", visual.transform, new Vector3(-0.19f, -0.1f, 0f), new Vector3(0.025f, 0.35f, 0.025f), _materials.Wood);
-        BuilderPaths.Cylinder("RopeR", visual.transform, new Vector3(0.19f, -0.1f, 0f), new Vector3(0.025f, 0.35f, 0.025f), _materials.Wood);
-        BuilderPaths.Cube("Hook", visual.transform, new Vector3(0f, -0.44f, 0f), new Vector3(0.18f, 0.08f, 0.08f), _materials.Dark);
+            _materials.Metal, Quaternion.Euler(90f, 0f, 0f));
+        BuilderPaths.Cube("Bracket", visual.transform, new Vector3(0f, 0.52f, 0f), new Vector3(0.12f, 0.55f, 0.18f),
+            _materials.Metal);
+        BuilderPaths.Cube("TopBar", visual.transform, new Vector3(0f, 0.8f, 0f), new Vector3(0.55f, 0.08f, 0.18f),
+            _materials.Metal);
+        BuilderPaths.Cylinder("RopeL", visual.transform, new Vector3(-0.19f, -0.1f, 0f), new Vector3(0.025f, 0.35f, 0.025f),
+            _materials.Rope);
+        BuilderPaths.Cylinder("RopeR", visual.transform, new Vector3(0.19f, -0.1f, 0f), new Vector3(0.025f, 0.35f, 0.025f),
+            _materials.Rope);
+        BuilderPaths.Cube("Hook", visual.transform, new Vector3(0f, -0.44f, 0f), new Vector3(0.18f, 0.08f, 0.08f),
+            _materials.Dark);
 
         return BuilderPaths.CreatePrefab(root, BuilderPaths.Prefabs + "/Interactables/" + PartPrefabName(itemId) + ".prefab");
     }
@@ -326,20 +370,26 @@ public static class WorkshopBuilder
 
         var visual = new GameObject("Visual");
         visual.transform.SetParent(root.transform, false);
-        BuilderPaths.Cube("Crate", visual.transform, Vector3.zero, new Vector3(0.82f, 0.82f, 0.82f), _materials.Wood);
-        for (int i = -1; i <= 1; i += 2)
+        var crateAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.ImportedWorkshop + "/WoodBox/woodbox.fbx");
+        if (crateAsset != null)
         {
-            BuilderPaths.Cube("BandX" + i, visual.transform, new Vector3(i * 0.36f, 0f, 0f),
-                new Vector3(0.06f, 0.9f, 0.9f), _materials.Metal);
-            BuilderPaths.Cube("BandZ" + i, visual.transform, new Vector3(0f, 0f, i * 0.36f),
-                new Vector3(0.9f, 0.9f, 0.06f), _materials.Metal);
+            var crate = InstantiateImported(crateAsset, visual.transform, "WoodBox", 1.15f);
+            ApplyMaterial(crate, _materials.WoodTexture);
+            AlignImportedBottom(crate, -0.43f);
         }
-        BuilderPaths.Cube("Label", visual.transform, new Vector3(0f, 0f, -0.43f),
-            new Vector3(0.42f, 0.22f, 0.02f), _materials.Danger);
-        BuilderPaths.Cube("HandleL", visual.transform, new Vector3(-0.52f, 0.18f, 0f),
-            new Vector3(0.12f, 0.08f, 0.3f), _materials.Dark);
-        BuilderPaths.Cube("HandleR", visual.transform, new Vector3(0.52f, 0.18f, 0f),
-            new Vector3(0.12f, 0.08f, 0.3f), _materials.Dark);
+        else
+        {
+            BuilderPaths.Cube("Crate", visual.transform, Vector3.zero, new Vector3(0.82f, 0.82f, 0.82f),
+                _materials.Crate);
+        }
+
+        BuilderPaths.Cube("Label", visual.transform, new Vector3(0f, 0.05f, -0.5f),
+            new Vector3(0.42f, 0.18f, 0.02f), _materials.Danger);
+        BuilderPaths.Cube("HandleL", visual.transform, new Vector3(-0.5f, 0.22f, 0f),
+            new Vector3(0.12f, 0.08f, 0.3f), _materials.Metal);
+        BuilderPaths.Cube("HandleR", visual.transform, new Vector3(0.5f, 0.22f, 0f),
+            new Vector3(0.12f, 0.08f, 0.3f), _materials.Metal);
 
         return BuilderPaths.CreatePrefab(root, BuilderPaths.Prefabs + "/Interactables/" + PartPrefabName("item_load") + ".prefab");
     }
@@ -350,7 +400,7 @@ public static class WorkshopBuilder
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.30f, 0.32f, 0.36f);
+        RenderSettings.ambientLight = new Color(0.16f, 0.17f, 0.20f);
         RenderSettings.fog = false;
 
         var roomRoot = new GameObject("Workshop").transform;
@@ -457,52 +507,91 @@ public static class WorkshopBuilder
 
     private static void CreateRoom(Transform root, Transform lightingRoot)
     {
-        var floor = BuilderPaths.Primitive(PrimitiveType.Cube, "Floor", root, new Vector3(0f, -0.05f, 0f),
-            new Vector3(10f, 0.1f, 9f), _materials.Floor, keepCollider: true);
+        var workshopAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.ImportedWorkshop + "/Workshop/workshop.fbx");
+        if (workshopAsset == null)
+        {
+            Debug.LogError("[WorkshopBuilder] Не найдена модель мастерской workshop.fbx");
+            return;
+        }
+
+        var environment = (GameObject)PrefabUtility.InstantiatePrefab(workshopAsset, root);
+        environment.name = "WorkshopEnvironment";
+        environment.transform.position = new Vector3(2.476f, -0.029f, 2.66f);
+        environment.transform.rotation = Quaternion.identity;
+        environment.transform.localScale = Vector3.one * 0.2f;
+
+        RemoveImportedLights(environment);
+
+        HideImported(environment,
+            "Cube.112", "Cube.113", "Cube.114", "Cube.115", "Cube.116",
+            "Cube.117", "Cube.118", "Cube.119", "Cube.120",
+            "Wooden_box_01", "Wooden_box_01.001", "Wooden_box_01.002");
+
+        var floor = CreateInvisibleCollider(root, "FloorCollision", new Vector3(0f, -0.05f, 0f),
+            new Vector3(10.9f, 0.1f, 11.2f));
         floor.AddComponent<TeleportationArea>();
+        CreateInvisibleCollider(root, "CeilingCollision", new Vector3(0f, 3.68f, 0f),
+            new Vector3(10.9f, 0.1f, 11.2f));
+        CreateInvisibleCollider(root, "Wall_Back_Collision", new Vector3(0f, 1.8f, 5.55f),
+            new Vector3(11f, 3.8f, 0.2f));
+        CreateInvisibleCollider(root, "Wall_Front_Collision", new Vector3(0f, 1.8f, -5.55f),
+            new Vector3(11f, 3.8f, 0.2f));
+        CreateInvisibleCollider(root, "Wall_Left_Collision", new Vector3(-5.45f, 1.8f, 0f),
+            new Vector3(0.2f, 3.8f, 11.2f));
+        CreateInvisibleCollider(root, "Wall_Right_Collision", new Vector3(5.45f, 1.8f, 0f),
+            new Vector3(0.2f, 3.8f, 11.2f));
 
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Ceiling", root, new Vector3(0f, 4.05f, 0f),
-            new Vector3(10f, 0.1f, 9f), _materials.Wall, keepCollider: true);
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Wall_Back", root, new Vector3(0f, 2f, 4.5f),
-            new Vector3(10f, 4f, 0.2f), _materials.Wall, keepCollider: true);
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Wall_Front", root, new Vector3(0f, 2f, -4.5f),
-            new Vector3(10f, 4f, 0.2f), _materials.Wall, keepCollider: true);
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Wall_Left", root, new Vector3(-5f, 2f, 0f),
-            new Vector3(0.2f, 4f, 9f), _materials.Wall, keepCollider: true);
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Wall_Right", root, new Vector3(5f, 2f, 0f),
-            new Vector3(0.2f, 4f, 9f), _materials.Wall, keepCollider: true);
+        BuilderPaths.Primitive(PrimitiveType.Cube, "Ceiling", root, new Vector3(0f, 3.57f, 0f),
+            new Vector3(11.4f, 0.06f, 11.7f), _materials.Ceiling);
 
-        for (int i = 0; i < 5; i++)
+        var ropeAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.ImportedWorkshop + "/Rope/source/Real Rope.fbx");
+        if (ropeAsset != null)
         {
-            float x = -4f + i * 2f;
-            BuilderPaths.Cube("CeilingBeam" + i, root, new Vector3(x, 3.92f, 0f),
-                new Vector3(0.12f, 0.12f, 8.6f), _materials.Metal);
+            var coil = InstantiateImported(ropeAsset, root, "RopeCoil", 0.12f);
+            ApplyMaterial(coil, _materials.Rope);
+            AlignImportedBottom(coil, 0f);
+            coil.transform.position += new Vector3(0.35f, 0.99f, 3.92f);
         }
 
-        for (int i = 0; i < 6; i++)
-        {
-            BuilderPaths.Cube("FloorStripe" + i, root, new Vector3(2.2f, 0.012f, -2.2f + i * 0.8f),
-                new Vector3(2.8f, 0.02f, 0.22f), i % 2 == 0 ? _materials.Accent : _materials.Dark);
-        }
-
-        CreateLamp(root, lightingRoot, new Vector3(-2.2f, 3.7f, 0.5f));
-        CreateLamp(root, lightingRoot, new Vector3(2.2f, 3.7f, 0.5f));
-        CreateLamp(root, lightingRoot, new Vector3(0f, 3.7f, 3.0f));
+        CreateLamp(root, lightingRoot, new Vector3(-2.6f, 3.3f, 1.2f));
+        CreateLamp(root, lightingRoot, new Vector3(2.6f, 3.3f, 1.2f));
+        CreateLamp(root, lightingRoot, new Vector3(-2.6f, 3.3f, 3.4f));
+        CreateLamp(root, lightingRoot, new Vector3(2.6f, 3.3f, 3.4f));
 
         var moon = new GameObject("Directional Light", typeof(Light));
         var light = moon.GetComponent<Light>();
         light.type = LightType.Directional;
-        light.intensity = 1.2f;
-        light.color = new Color(1f, 0.98f, 0.95f);
+        light.intensity = 0.55f;
+        light.color = new Color(1f, 0.97f, 0.92f);
         moon.transform.rotation = Quaternion.Euler(48f, -28f, 0f);
         moon.transform.SetParent(lightingRoot, false);
+
+        var volumeGo = new GameObject("Global Volume", typeof(Volume));
+        volumeGo.transform.SetParent(lightingRoot, false);
+        var volume = volumeGo.GetComponent<Volume>();
+        volume.isGlobal = true;
+        volume.priority = 0f;
+        volume.weight = 1f;
+        volume.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
+    }
+
+    private static GameObject CreateInvisibleCollider(Transform parent, string name, Vector3 position, Vector3 size)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, false);
+        go.transform.position = position;
+        var collider = go.AddComponent<BoxCollider>();
+        collider.size = size;
+        return go;
     }
 
     private static void CreateLamp(Transform parent, Transform lightingRoot, Vector3 position)
     {
         BuilderPaths.Cylinder("LampCord", parent, position + Vector3.up * 0.18f, new Vector3(0.02f, 0.18f, 0.02f),
             _materials.Dark);
-        var shade = BuilderPaths.Cylinder("LampShade", parent, position, new Vector3(0.35f, 0.12f, 0.35f),
+        BuilderPaths.Cylinder("LampShade", parent, position, new Vector3(0.35f, 0.12f, 0.35f),
             _materials.Metal);
         BuilderPaths.Cylinder("LampBulb", parent, position + Vector3.down * 0.12f, new Vector3(0.14f, 0.08f, 0.14f),
             _materials.Accent);
@@ -512,9 +601,9 @@ public static class WorkshopBuilder
         lampGo.transform.position = position + Vector3.down * 0.2f;
         var lamp = lampGo.GetComponent<Light>();
         lamp.type = LightType.Point;
-        lamp.range = 6f;
-        lamp.intensity = 1.4f;
-        lamp.color = new Color(1f, 0.8f, 0.58f);
+        lamp.range = 7f;
+        lamp.intensity = 0.65f;
+        lamp.color = new Color(1f, 0.82f, 0.62f);
     }
 
     private static void MarkEnvironmentStatic()
@@ -561,38 +650,42 @@ public static class WorkshopBuilder
         var bench = new GameObject("Workbench").transform;
         bench.SetParent(root, false);
 
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Workbench_Top", bench, new Vector3(0f, 0.92f, 3.55f),
-            new Vector3(8f, 0.12f, 1.1f), _materials.Wood, keepCollider: true);
-        BuilderPaths.Primitive(PrimitiveType.Cube, "Workbench_Back", bench, new Vector3(0f, 1.55f, 4.15f),
-            new Vector3(8f, 1.3f, 0.08f), _materials.Wall, keepCollider: true);
+        BuilderPaths.Primitive(PrimitiveType.Cube, "Workbench_Top", bench, new Vector3(-2.1f, 0.92f, 3.55f),
+            new Vector3(5.2f, 0.12f, 1.1f), _materials.WoodTexture, keepCollider: true);
+        BuilderPaths.Primitive(PrimitiveType.Cube, "Workbench_Back", bench, new Vector3(-2.1f, 1.55f, 4.08f),
+            new Vector3(5.2f, 1.3f, 0.08f), _materials.WoodTexture, keepCollider: true);
         for (int i = -1; i <= 1; i += 2)
         {
             BuilderPaths.Primitive(PrimitiveType.Cube, "WorkbenchLegX" + i, bench,
-                new Vector3(i * 3.75f, 0.45f, 3.55f), new Vector3(0.14f, 0.9f, 0.9f), _materials.Metal,
-                keepCollider: true);
+                new Vector3(-2.1f + i * 2.45f, 0.45f, 3.55f), new Vector3(0.14f, 0.9f, 0.9f),
+                _materials.Metal, keepCollider: true);
         }
         for (int i = 0; i < 3; i++)
         {
-            BuilderPaths.Cube("Drawer" + i, bench, new Vector3(-2.2f + i * 2.2f, 0.62f, 3.02f),
-                new Vector3(1.8f, 0.36f, 0.05f), _materials.Dark);
-            BuilderPaths.Cube("DrawerHandle" + i, bench, new Vector3(-2.2f + i * 2.2f, 0.62f, 2.98f),
-                new Vector3(0.45f, 0.05f, 0.04f), _materials.Accent);
+            BuilderPaths.Cube("Drawer" + i, bench, new Vector3(-4.1f + i * 1.4f, 0.62f, 3.02f),
+                new Vector3(1.2f, 0.36f, 0.05f), _materials.Dark);
+            BuilderPaths.Cube("DrawerHandle" + i, bench, new Vector3(-4.1f + i * 1.4f, 0.62f, 2.98f),
+                new Vector3(0.35f, 0.05f, 0.04f), _materials.Accent);
         }
 
         var slots = new FilteredSocket[3];
-        slots[0] = CreateSocket(bench, "socket_slot_1", 1, new Vector3(-1.2f, 1.0f, 3.6f), _materials.Slot1,
+        slots[0] = CreateSocket(bench, "socket_slot_1", 1, new Vector3(-3.6f, 0.99f, 3.7f), _materials.Slot1,
             new[] { "item_lever_near", "item_lever_far" });
-        slots[1] = CreateSocket(bench, "socket_slot_2", 2, new Vector3(0f, 1.0f, 3.6f), _materials.Slot2,
+        slots[1] = CreateSocket(bench, "socket_slot_2", 2, new Vector3(-2.2f, 0.99f, 3.7f), _materials.Slot2,
             new[] { "item_gear_small_big", "item_gear_big_small" });
-        slots[2] = CreateSocket(bench, "socket_slot_3", 3, new Vector3(1.2f, 1.0f, 3.6f), _materials.Slot3,
+        slots[2] = CreateSocket(bench, "socket_slot_3", 3, new Vector3(-0.8f, 0.99f, 3.7f), _materials.Slot3,
             new[] { "item_pulley_2" });
 
         CreateTestButton(bench);
 
-        BuilderPaths.Cube("Shelf_L", bench, new Vector3(-3.6f, 1.8f, 4.0f), new Vector3(0.5f, 0.08f, 0.7f), _materials.Wood);
-        BuilderPaths.Cube("Shelf_R", bench, new Vector3(3.6f, 1.8f, 4.0f), new Vector3(0.5f, 0.08f, 0.7f), _materials.Wood);
-        BuilderPaths.Cube("ToolBox", bench, new Vector3(-3.4f, 1.98f, 4.0f), new Vector3(0.45f, 0.3f, 0.5f), _materials.Danger);
-        BuilderPaths.Cube("ToolBox2", bench, new Vector3(3.4f, 1.98f, 4.0f), new Vector3(0.45f, 0.3f, 0.5f), _materials.Metal);
+        BuilderPaths.Cube("Shelf_L", bench, new Vector3(-4.45f, 1.8f, 4.0f), new Vector3(0.5f, 0.08f, 0.7f),
+            _materials.WoodTexture);
+        BuilderPaths.Cube("Shelf_R", bench, new Vector3(0.25f, 1.8f, 4.0f), new Vector3(0.5f, 0.08f, 0.7f),
+            _materials.WoodTexture);
+        BuilderPaths.Cube("ToolBox", bench, new Vector3(-4.4f, 1.98f, 4.0f), new Vector3(0.45f, 0.3f, 0.5f),
+            _materials.Danger);
+        BuilderPaths.Cube("ToolBox2", bench, new Vector3(0.2f, 1.98f, 4.0f), new Vector3(0.45f, 0.3f, 0.5f),
+            _materials.Metal);
 
         return new StationRefs { Sockets = slots };
     }
@@ -641,9 +734,12 @@ public static class WorkshopBuilder
 
     private static void CreateTestButton(Transform parent)
     {
+        BuilderPaths.Cube("ButtonPedestal", parent, new Vector3(0.25f, 0.45f, 2.7f),
+            new Vector3(0.35f, 0.9f, 0.35f), _materials.Metal);
+
         var root = new GameObject("btn_test");
         root.transform.SetParent(parent, false);
-        root.transform.position = new Vector3(0f, 1.0f, 2.95f);
+        root.transform.position = new Vector3(0.25f, 0.96f, 2.7f);
 
         var baseGo = BuilderPaths.Cube("Base", root.transform, new Vector3(0f, 0.05f, 0f),
             new Vector3(0.48f, 0.12f, 0.48f), _materials.Dark);
@@ -677,13 +773,13 @@ public static class WorkshopBuilder
         var group = new GameObject("Parts").transform;
         group.SetParent(root, false);
 
-        Spawn("item_lever_near", new Vector3(-3.2f, 1.2f, 3.3f));
-        Spawn("item_lever_far", new Vector3(-3.2f, 1.2f, 3.7f));
-        Spawn("item_gear_small_big", new Vector3(2.15f, 1.36f, 3.3f));
-        Spawn("item_gear_big_small", new Vector3(2.15f, 1.36f, 3.7f));
-        Spawn("item_pulley_2", new Vector3(3.35f, 1.5f, 3.55f));
+        Spawn("item_lever_near", new Vector3(-4.2f, 1.2f, 3.15f), 0.8f);
+        Spawn("item_lever_far", new Vector3(-2.9f, 1.2f, 3.15f), 0.8f);
+        Spawn("item_gear_small_big", new Vector3(-1.7f, 1.27f, 3.15f));
+        Spawn("item_gear_big_small", new Vector3(-0.68f, 1.27f, 3.15f));
+        Spawn("item_pulley_2", new Vector3(0.15f, 1.52f, 3.15f));
 
-        void Spawn(string id, Vector3 position)
+        void Spawn(string id, Vector3 position, float scale = 1f)
         {
             if (!prefabs.TryGetValue(id, out var prefab) || prefab == null)
             {
@@ -694,7 +790,7 @@ public static class WorkshopBuilder
             instance.name = id;
             instance.transform.position = position;
             instance.transform.rotation = Quaternion.identity;
-            instance.transform.localScale = Vector3.one;
+            instance.transform.localScale = Vector3.one * scale;
         }
     }
 
@@ -723,6 +819,16 @@ public static class WorkshopBuilder
         platformPoint.transform.SetParent(platform, false);
         platformPoint.transform.position = new Vector3(3.6f, 2.65f, 0.8f);
 
+        var craneAsset = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.ImportedWorkshop + "/Manipulator/manipulator.fbx");
+        if (craneAsset != null)
+        {
+            var crane = InstantiateImported(craneAsset, platform, "LiftCrane", 1f);
+            AlignImportedBottom(crane, 0f);
+            crane.transform.position += new Vector3(3.4f, 0f, -3.5f);
+            crane.transform.rotation = Quaternion.Euler(0f, -90f, 0f);
+        }
+
         var load = (GameObject)PrefabUtility.InstantiatePrefab(loadPrefab, root);
         load.name = "item_load";
         load.transform.position = new Vector3(3.6f, 0.65f, 0.8f);
@@ -736,8 +842,8 @@ public static class WorkshopBuilder
     private static AssistantController CreateAssistant(GameObject assistantPrefab)
     {
         var instance = (GameObject)PrefabUtility.InstantiatePrefab(assistantPrefab);
-        instance.transform.position = new Vector3(-2.1f, 0f, 1.25f);
-        instance.transform.rotation = Quaternion.LookRotation(new Vector3(0f, 0f, -2.6f) - instance.transform.position);
+        instance.transform.position = new Vector3(2.2f, 0f, 2.4f);
+        instance.transform.rotation = Quaternion.LookRotation(new Vector3(0f, 0f, -1.5f) - instance.transform.position);
         return instance.GetComponent<AssistantController>();
     }
 
@@ -748,7 +854,7 @@ public static class WorkshopBuilder
         {
             var origin = (GameObject)PrefabUtility.InstantiatePrefab(originPrefab, devices);
             origin.name = "XR Origin";
-            origin.transform.position = new Vector3(0f, 0f, -2.6f);
+            origin.transform.position = new Vector3(0f, 0f, -1.5f);
             origin.transform.rotation = Quaternion.identity;
 
             var xrOrigin = origin.GetComponent<XROrigin>();
@@ -859,7 +965,7 @@ public static class WorkshopBuilder
     private static void CreateStageHud(Transform root, ScreenRefs refs)
     {
         var canvas = BuilderPaths.CreateCanvas("HUD_Stage", root, new Vector2(2400f, 260f), 0.001f);
-        canvas.transform.position = new Vector3(0f, 3.55f, 4.32f);
+        canvas.transform.position = new Vector3(0f, 3.32f, 5.12f);
         BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(2400f, 260f), Vector2.zero,
             new Color(0.015f, 0.03f, 0.045f, 0.96f));
         BuilderPaths.CreateText(canvas.transform, "Title", "ИНЖЕНЕРНАЯ МАСТЕРСКАЯ · ГРУППА 09",
@@ -870,13 +976,13 @@ public static class WorkshopBuilder
 
     private static void CreateIndicator(Transform root, OutcomePlayer outcomes, ScreenRefs refs)
     {
-        var frame = BuilderPaths.Cube("Frame_screen_indicator", root, new Vector3(0f, 2.62f, 4.4f),
+        var frame = BuilderPaths.Cube("Frame_screen_indicator", root, new Vector3(-2.6f, 2.35f, 5.12f),
             new Vector3(3.2f, 1.5f, 0.08f), _materials.Metal);
         var frameHighlight = frame.AddComponent<HighlightTarget>();
         frameHighlight.Configure("hl_indicator", _materials.Highlight);
 
         var canvas = BuilderPaths.CreateCanvas("screen_indicator", root, new Vector2(3200f, 1500f), 0.001f);
-        canvas.transform.position = new Vector3(0f, 2.62f, 4.34f);
+        canvas.transform.position = new Vector3(-2.6f, 2.35f, 5.06f);
         BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(3200f, 1500f), Vector2.zero,
             new Color(0.015f, 0.035f, 0.05f, 0.97f));
         BuilderPaths.CreateText(canvas.transform, "Header", "ПОКАЗАТЕЛИ ИСПЫТАНИЯ", new Vector2(0f, 610f),
@@ -950,13 +1056,13 @@ public static class WorkshopBuilder
 
     private static void CreateScheme(Transform root)
     {
-        var frame = BuilderPaths.Cube("Frame_screen_scheme", root, new Vector3(4.9f, 2.1f, 0.6f),
+        var frame = BuilderPaths.Cube("Frame_screen_scheme", root, new Vector3(-4.9f, 2.1f, -2.65f),
             new Vector3(0.08f, 1.5f, 2.7f), _materials.Metal);
         var highlight = frame.AddComponent<HighlightTarget>();
         highlight.Configure("hl_scheme", _materials.Highlight);
 
         var canvas = BuilderPaths.CreateCanvas("screen_scheme", root, new Vector2(2600f, 1400f), 0.001f);
-        canvas.transform.SetPositionAndRotation(new Vector3(4.84f, 2.1f, 0.6f), Quaternion.Euler(0f, 90f, 0f));
+        canvas.transform.SetPositionAndRotation(new Vector3(-4.84f, 2.1f, -2.65f), Quaternion.Euler(0f, -90f, 0f));
         BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(2600f, 1400f), Vector2.zero,
             new Color(0.025f, 0.045f, 0.06f, 0.98f));
         BuilderPaths.CreateText(canvas.transform, "Title", "СХЕМА ПРИНЦИПА", new Vector2(0f, 560f),
@@ -1045,11 +1151,96 @@ public static class WorkshopBuilder
         return SaveScreenPrefab(canvas.gameObject, "Screen_Result").GetComponent<ResultScreen>();
     }
 
+    private static GameObject InstantiateImported(GameObject asset, Transform parent, string name,
+        float scaleMultiplier)
+    {
+        if (asset == null) return null;
+
+        var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset, parent);
+        instance.name = name;
+        instance.transform.localPosition = Vector3.zero;
+        instance.transform.localRotation = Quaternion.identity;
+        var nativeScale = instance.transform.localScale;
+        instance.transform.localScale = nativeScale * scaleMultiplier;
+
+        RemoveImportedLights(instance);
+        foreach (var collider in instance.GetComponentsInChildren<Collider>(true))
+            Object.DestroyImmediate(collider);
+
+        return instance;
+    }
+
+    private static void RemoveImportedLights(GameObject root)
+    {
+        foreach (var importedLight in root.GetComponentsInChildren<Light>(true))
+        {
+            var additionalData = importedLight.GetComponent<UniversalAdditionalLightData>();
+            if (additionalData != null) Object.DestroyImmediate(additionalData);
+            Object.DestroyImmediate(importedLight);
+        }
+    }
+
+    private static Bounds GetImportedBounds(GameObject instance)
+    {
+        var bounds = new Bounds(instance.transform.position, Vector3.zero);
+        bool first = true;
+        foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+        {
+            if (first)
+            {
+                bounds = renderer.bounds;
+                first = false;
+            }
+            else
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+        }
+        return bounds;
+    }
+
+    private static void CenterImported(GameObject instance, Vector3 worldCenter)
+    {
+        var bounds = GetImportedBounds(instance);
+        instance.transform.position += worldCenter - bounds.center;
+    }
+
+    private static void AlignImportedBottom(GameObject instance, float floorY)
+    {
+        var bounds = GetImportedBounds(instance);
+        instance.transform.position += new Vector3(-bounds.center.x, floorY - bounds.min.y, -bounds.center.z);
+    }
+
+    private static void ApplyMaterial(GameObject instance, Material material)
+    {
+        if (instance == null || material == null) return;
+        foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
+        {
+            var materials = new Material[renderer.sharedMaterials.Length];
+            for (int i = 0; i < materials.Length; i++) materials[i] = material;
+            renderer.sharedMaterials = materials;
+        }
+    }
+
+    private static void HideImported(GameObject root, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var child = root.transform.Find(name);
+            if (child == null)
+            {
+                Debug.LogWarning($"[WorkshopBuilder] В импортированной модели нет объекта '{name}'");
+                continue;
+            }
+            child.gameObject.SetActive(false);
+        }
+    }
+
     private static void CreateEffects(Transform root, OutcomePlayer outcomes)
     {
-        CreateEffect(root, "effect_success", new Vector3(-2.7f, 3.8f, 4.28f), new Color(0.2f, 1f, 0.4f));
-        CreateEffect(root, "effect_failure", new Vector3(0f, 3.8f, 4.28f), new Color(1f, 0.25f, 0.15f));
-        CreateEffect(root, "effect_danger", new Vector3(2.7f, 3.8f, 4.28f), new Color(1f, 0.6f, 0.1f));
+        CreateEffect(root, "effect_success", new Vector3(-3.6f, 1.75f, 3.35f), new Color(0.2f, 1f, 0.4f));
+        CreateEffect(root, "effect_failure", new Vector3(-2.2f, 1.75f, 3.35f), new Color(1f, 0.25f, 0.15f));
+        CreateEffect(root, "effect_danger", new Vector3(-0.8f, 1.75f, 3.35f), new Color(1f, 0.6f, 0.1f));
     }
 
     private static void CreateEffect(Transform root, string id, Vector3 position, Color color)

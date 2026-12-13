@@ -57,7 +57,7 @@
 
 | ID | Объект | Как взаимодействует | Компоненты | Куда / с чем | События | Этапы |
 | --- | --- | --- | --- | --- | --- | --- |
-| `item_load` | Тяжёлый груз на платформе | Берётся руками, но не поднимается: механика показывает большое усилие | `XRGrabInteractable`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | Платформа `LoadPlatform` | `Grabbed`, `Released` | S01 |
+| `item_load` | Тяжёлый груз у платформы (`LoadPlatform`) | Берётся руками, но не поднимается: механика показывает большое усилие | `XRGrabInteractable`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | Платформа `LoadPlatform` | `Grabbed`, `Released` | S01 |
 | `item_lever_near` | Рычаг, опора ближе к грузу | Берётся и ставится в слот | `XRGrabInteractable`, `PartHolder`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | `socket_slot_1` | `Grabbed`, `Released`, `SocketPlaced`, `SocketRemoved` | S02, S05, S06 |
 | `item_lever_far` | Рычаг, опора дальше от груза | То же | То же | `socket_slot_1` | То же | S02, S05, S06 |
 | `item_gear_small_big` | Пара шестерён, ведущая меньше | То же | То же | `socket_slot_2` | То же | S03, S05, S06 |
@@ -69,14 +69,15 @@
 | `btn_test` | Кнопка «Испытание» перед верстаком | Нажимается лучом/рукой; колпачок наклоняется | `XRSimpleInteractable`, `InteractionRelay`, `ToggleInteractable`; `HighlightTarget` на основании (`hl_btn_test`) | Запускает `LiftMechanic` | `Pressed` | S02, S03, S05, S06 |
 | `screen_indicator` | Экран с усилием, путём руки и скоростью груза | Только показывает; три `ValueDisplay` | `ValueDisplay` × 3, `TMP_Text` | `LiftMechanic`, `OutcomePlayer.Played` | нет | S01–S06 |
 | `screen_journal` | Журнал наблюдений на левой стене | Читается, листается кнопками | `JournalScreen`, `TMP_Text` × 6 | `ui_journal_prev`, `ui_journal_next` | нет | S02–S06 |
-| `screen_scheme` | Схема принципа на правой стене | Только показывает | `TMP_Text` (статичная панель) | — | нет | S04 (подсвечен), виден всегда |
+| `screen_scheme` | Схема принципа на левой стене | Только показывает | `TMP_Text` (статичная панель) | — | нет | S04 (подсвечен), виден всегда |
 | `screen_question` | Экран вопроса-гипотезы | Выбор варианта экранными кнопками | `QuestionScreen`, `ScreenPlacer`, `CanvasGroup`, 4 × `Button_Option` | `ui_option_a…d`, `ui_continue` | `Pressed` от кнопок | S04 |
 | `screen_result` | Итоговый экран | Показывает результат и статистику | `ResultScreen`, `ScreenPlacer`, `CanvasGroup` | `ui_restart` | нет | S06 (по завершении) |
 | `HUD_Stage` | Верхний HUD с номером и названием этапа | Только показывает | `TMP_Text` | `StageManager`/`ScenarioPresenter` | нет | S01–S06 |
 | `Canvas_Subtitles` | Субтитры помощника | Только показывает | `TMP_Text`, `Billboard` | `AssistantController` | нет | S01–S06 |
 
-Остальные объекты мастерской (стены, верстак, платформа, лампы, шестерённая
-декорация) не интерактивны и не имеют ID в `InteractionBus`.
+Остальные объекты мастерской (импортированное окружение `workshop.fbx`, верстак,
+платформа, лампы, шестерённая декорация и кран) не интерактивны и не имеют ID
+в `InteractionBus`.
 
 ## 5. Кнопки на экранах
 

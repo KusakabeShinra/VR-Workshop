@@ -21,6 +21,7 @@ public static class BuilderPaths
     public const string Art = Ress + "/Art";
     public const string Materials = Ress + "/Materials Library";
     public const string ExternalAssets = Ress + "/External Assets";
+    public const string ImportedWorkshop = ExternalAssets + "/Workshop1";
     public const string Fonts = Art + "/Fonts";
     public const string Samples = "Assets/Samples/XR Interaction Toolkit/3.7.0";
 
@@ -119,6 +120,41 @@ public static class BuilderPaths
         else
         {
             material.DisableKeyword("_EMISSION");
+        }
+
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    public static Material GetOrCreateTexturedMaterial(string fileName, string texturePath, Color tint,
+        float metallic = 0f, float smoothness = 0.35f, float tiling = 1f)
+    {
+        string path = Materials + "/" + fileName + ".mat";
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            material = new Material(shader) { name = fileName };
+            AssetDatabase.CreateAsset(material, path);
+        }
+
+        var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+        if (texture == null)
+            Debug.LogWarning($"[Builder] Не найдена текстура {texturePath} для материала {fileName}");
+
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", tint);
+        if (material.HasProperty("_Color")) material.SetColor("_Color", tint);
+        if (material.HasProperty("_Metallic")) material.SetFloat("_Metallic", metallic);
+        if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", smoothness);
+
+        if (texture != null)
+        {
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+            if (material.HasProperty("_BaseMap"))
+                material.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
+            if (material.HasProperty("_MainTex"))
+                material.SetTextureScale("_MainTex", new Vector2(tiling, tiling));
         }
 
         EditorUtility.SetDirty(material);

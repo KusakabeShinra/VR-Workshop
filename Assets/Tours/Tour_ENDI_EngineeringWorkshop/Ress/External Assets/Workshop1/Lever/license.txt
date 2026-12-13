@@ -1,0 +1,11 @@
+Model Information:
+* title:	lever
+* source:	https://sketchfab.com/3d-models/lever-6a9605ecebf442fc9d5cd2ecd1b9184d
+* author:	Jason_Phillips (https://sketchfab.com/Jason_Phillips)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "lever" (https://sketchfab.com/3d-models/lever-6a9605ecebf442fc9d5cd2ecd1b9184d) by Jason_Phillips (https://sketchfab.com/Jason_Phillips) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
