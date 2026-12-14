@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using TMPro;
+using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -504,6 +505,12 @@ public static class ProjectValidator
 
         if (staticCount < 20)
             Errors.Add($"Static-объектов: {staticCount}, ожидалось не меньше 20");
+
+        var cameras = all.Select(t => t.GetComponent<Camera>()).Where(c => c != null).ToArray();
+        if (cameras.Length != 1)
+            Errors.Add($"Камер в сцене: {cameras.Length}, ожидалась одна (XR Origin)");
+        else if (cameras[0].GetComponentInParent<XROrigin>() == null)
+            Errors.Add($"Камера '{cameras[0].name}' не принадлежит XR Origin");
     }
 
     private static void ValidateHighlights(GameObject[] roots)

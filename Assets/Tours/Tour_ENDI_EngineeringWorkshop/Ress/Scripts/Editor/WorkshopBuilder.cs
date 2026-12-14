@@ -429,6 +429,7 @@ public static class WorkshopBuilder
         var questionRunner = systemsRoot.AddComponent<QuestionRunner>();
         var flow = systemsRoot.AddComponent<StageFlow>();
         var presenter = systemsRoot.AddComponent<ScenarioPresenter>();
+        systemsRoot.AddComponent<ScenarioControls>().Configure(stageManager);
 
         var screensRoot = new GameObject("Screens").transform;
         ScreenRefs screenRefs = CreateScreens(screensRoot, outcomes, journal, stats);
@@ -521,7 +522,7 @@ public static class WorkshopBuilder
         environment.transform.rotation = Quaternion.identity;
         environment.transform.localScale = Vector3.one * 0.2f;
 
-        RemoveImportedLights(environment);
+        RemoveImportedLightsAndCameras(environment);
 
         HideImported(environment,
             "Cube.112", "Cube.113", "Cube.114", "Cube.115", "Cube.116",
@@ -860,6 +861,16 @@ public static class WorkshopBuilder
             var xrOrigin = origin.GetComponent<XROrigin>();
             if (xrOrigin != null) xrOrigin.CameraYOffset = 1.65f;
 
+            // Без активного XR-устройства XROrigin не применяет CameraYOffset,
+            // поэтому сразу поднимаем Camera Offset на рост игрока.
+            var cameraOffset = origin.transform.Find("Camera Offset");
+            if (cameraOffset != null)
+            {
+                var offsetPosition = cameraOffset.localPosition;
+                offsetPosition.y = 1.65f;
+                cameraOffset.localPosition = offsetPosition;
+            }
+
             foreach (var ray in origin.GetComponentsInChildren<XRRayInteractor>(true))
                 ray.enableUIInteraction = true;
         }
@@ -1163,14 +1174,14 @@ public static class WorkshopBuilder
         var nativeScale = instance.transform.localScale;
         instance.transform.localScale = nativeScale * scaleMultiplier;
 
-        RemoveImportedLights(instance);
+        RemoveImportedLightsAndCameras(instance);
         foreach (var collider in instance.GetComponentsInChildren<Collider>(true))
             Object.DestroyImmediate(collider);
 
         return instance;
     }
 
-    private static void RemoveImportedLights(GameObject root)
+    private static void RemoveImportedLightsAndCameras(GameObject root)
     {
         foreach (var importedLight in root.GetComponentsInChildren<Light>(true))
         {
@@ -1178,6 +1189,18 @@ public static class WorkshopBuilder
             if (additionalData != null) Object.DestroyImmediate(additionalData);
             Object.DestroyImmediate(importedLight);
         }
+
+        // В manipulator.fbx есть встроенная камера. Если её не удалить, она
+        // рендерит сцену из крана и перекрывает вид игрока.
+        foreach (var importedCamera in root.GetComponentsInChildren<Camera>(true))
+        {
+            var cameraData = importedCamera.GetComponent<UniversalAdditionalCameraData>();
+            if (cameraData != null) Object.DestroyImmediate(cameraData);
+            Object.DestroyImmediate(importedCamera);
+        }
+
+        foreach (var importedListener in root.GetComponentsInChildren<AudioListener>(true))
+            Object.DestroyImmediate(importedListener);
     }
 
     private static Bounds GetImportedBounds(GameObject instance)
