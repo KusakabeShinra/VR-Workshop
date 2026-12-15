@@ -43,9 +43,15 @@ public class LoadMover : MonoBehaviour
             yield break;
         }
 
-        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        // Плавный разгон и торможение плюс небольшая дуга, чтобы подъём читался как работа крана.
+        float duration = Mathf.Max(0.01f, seconds);
+        for (float t = 0f; t < duration; t += Time.deltaTime)
         {
-            _load.position = Vector3.Lerp(from, to, t / seconds);
+            float k = Mathf.Clamp01(t / duration);
+            k = k * k * (3f - 2f * k);
+            Vector3 position = Vector3.LerpUnclamped(from, to, k);
+            position.y += Mathf.Sin(k * Mathf.PI) * 0.22f;
+            _load.position = position;
             yield return null;
         }
         _load.position = to;

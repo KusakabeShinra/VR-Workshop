@@ -18,6 +18,7 @@ public class ScenarioControls : MonoBehaviour
     private void Update()
     {
         if (!_enableKeyboard || _stages == null) return;
+        if (!_stages.IsRunning) return;
 
 #if ENABLE_INPUT_SYSTEM
         var keyboard = UnityEngine.InputSystem.Keyboard.current;

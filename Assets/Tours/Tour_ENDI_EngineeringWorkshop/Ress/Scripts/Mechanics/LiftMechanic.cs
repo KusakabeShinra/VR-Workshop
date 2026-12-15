@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -88,6 +89,7 @@ public class LiftMechanic : MechanicBase
     protected override void ResetMechanic()
     {
         StopAllCoroutines();
+        StopMechanisms();
         _running = false;
         if (_slots != null)
         {
@@ -165,6 +167,28 @@ public class LiftMechanic : MechanicBase
         return MechanismModel.Evaluate(multiplier, task);
     }
 
+    private List<MechanismAnimator> CollectMechanisms()
+    {
+        var result = new List<MechanismAnimator>();
+        if (_slots == null) return result;
+
+        foreach (var slot in _slots)
+        {
+            if (slot == null || !slot.hasSelection) continue;
+            var selected = slot.firstInteractableSelected as Component;
+            if (selected == null) continue;
+            foreach (var mechanism in selected.GetComponentsInChildren<MechanismAnimator>(true))
+                if (mechanism != null && !result.Contains(mechanism)) result.Add(mechanism);
+        }
+        return result;
+    }
+
+    private void StopMechanisms()
+    {
+        foreach (var mechanism in CollectMechanisms())
+            mechanism.Stop();
+    }
+
     private void StartTest()
     {
         if (_running || ActiveTask == null || ActiveRules == null || _load == null)
@@ -197,7 +221,18 @@ public class LiftMechanic : MechanicBase
             LiftResult.TooFar => 0.7f,
             _ => 1f
         };
+        float intensity = evaluation.result switch
+        {
+            LiftResult.TooHeavy => 0.15f,
+            LiftResult.TooFast => 1.6f,
+            LiftResult.TooFar => 0.7f,
+            _ => 1f
+        };
+
         _load.Run(fraction, seconds);
+        var mechanisms = CollectMechanisms();
+        foreach (var mechanism in mechanisms)
+            if (mechanism != null) mechanism.Play(seconds, intensity);
 
         var task = ActiveTask;
         float amplitude = task != null ? Mathf.Clamp01(evaluation.effort / Mathf.Max(1f, task.maxEffort)) * 0.8f : 0f;

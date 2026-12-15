@@ -12,6 +12,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
@@ -256,10 +257,16 @@ public static class WorkshopBuilder
         visual.transform.SetParent(root.transform, false);
         visual.transform.localScale = Vector3.one * 0.75f;
 
-        BuildGear(visual.transform, "Driver", new Vector3(-0.22f, 0f, 0f), smallDriver ? 0.25f : 0.38f,
-            _materials.Gear);
-        BuildGear(visual.transform, "Driven", new Vector3(0.22f, 0f, 0f), smallDriver ? 0.38f : 0.25f,
-            _materials.Gear);
+        float driverRadius = smallDriver ? 0.25f : 0.38f;
+        float drivenRadius = smallDriver ? 0.38f : 0.25f;
+        var driver = BuildGear(visual.transform, "Driver", new Vector3(-0.22f, 0f, 0f), driverRadius,
+            _materials.Gear, 1f, drivenRadius / driverRadius);
+        var driven = BuildGear(visual.transform, "Driven", new Vector3(0.22f, 0f, 0f), drivenRadius,
+            _materials.Gear, -1f, driverRadius / drivenRadius);
+
+        var animator = visual.AddComponent<MechanismAnimator>();
+        animator.Configure(new[] { driver, driven });
+
         BuilderPaths.Cylinder("AxleA", visual.transform, new Vector3(-0.22f, 0f, 0f), new Vector3(0.06f, 0.22f, 0.06f),
             _materials.Gear, Quaternion.Euler(90f, 0f, 0f));
         BuilderPaths.Cylinder("AxleB", visual.transform, new Vector3(0.22f, 0f, 0f), new Vector3(0.06f, 0.22f, 0.06f),
@@ -268,17 +275,27 @@ public static class WorkshopBuilder
         return BuilderPaths.CreatePrefab(root, BuilderPaths.Prefabs + "/Interactables/" + PartPrefabName(itemId) + ".prefab");
     }
 
-    private static void BuildGear(Transform parent, string name, Vector3 center, float radius, Material material)
+    private static GearSpinner BuildGear(Transform parent, string name, Vector3 center, float radius,
+        Material material, float direction, float speedScale)
     {
-        BuilderPaths.Cylinder(name, parent, center, new Vector3(radius * 2f, 0.14f, radius * 2f), material,
-            Quaternion.Euler(90f, 0f, 0f));
+        var group = new GameObject(name);
+        group.transform.SetParent(parent, false);
+        group.transform.localPosition = center;
+
+        BuilderPaths.Cylinder(name + "_Disc", group.transform, Vector3.zero,
+            new Vector3(radius * 2f, 0.14f, radius * 2f), material, Quaternion.Euler(90f, 0f, 0f));
         for (int i = 0; i < 10; i++)
         {
             float angle = i * Mathf.PI * 2f / 10f;
-            var position = center + new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
-            BuilderPaths.Cube(name + "_Tooth" + i, parent, position, new Vector3(0.08f, 0.08f, 0.17f), material,
+            var position = new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
+            BuilderPaths.Cube(name + "_Tooth" + i, group.transform, position,
+                new Vector3(0.08f, 0.08f, 0.17f), material,
                 Quaternion.Euler(0f, 0f, angle * Mathf.Rad2Deg));
         }
+
+        var spinner = group.AddComponent<GearSpinner>();
+        spinner.Configure(Vector3.forward, direction, 0f, speedScale);
+        return spinner;
     }
 
     private static GameObject BuildPulleyPrefab(MechanismPart part, string itemId)
@@ -287,10 +304,20 @@ public static class WorkshopBuilder
         var visual = new GameObject("Visual");
         visual.transform.SetParent(root.transform, false);
 
-        BuilderPaths.Cylinder("Wheel", visual.transform, new Vector3(0f, 0.18f, 0f), new Vector3(0.26f, 0.16f, 0.26f),
+        var wheel = new GameObject("WheelSpin");
+        wheel.transform.SetParent(visual.transform, false);
+        wheel.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+
+        BuilderPaths.Cylinder("Wheel", wheel.transform, Vector3.zero, new Vector3(0.26f, 0.16f, 0.26f),
             _materials.Metal, Quaternion.Euler(90f, 0f, 0f));
-        BuilderPaths.Cylinder("WheelAxle", visual.transform, new Vector3(0f, 0.18f, 0f), new Vector3(0.06f, 0.24f, 0.06f),
+        BuilderPaths.Cylinder("WheelAxle", wheel.transform, Vector3.zero, new Vector3(0.06f, 0.24f, 0.06f),
             _materials.Metal, Quaternion.Euler(90f, 0f, 0f));
+
+        var spinner = wheel.AddComponent<GearSpinner>();
+        spinner.Configure(Vector3.forward, 1f, 0f, 1f);
+        var animator = visual.AddComponent<MechanismAnimator>();
+        animator.Configure(new[] { spinner });
+
         BuilderPaths.Cube("Bracket", visual.transform, new Vector3(0f, 0.52f, 0f), new Vector3(0.12f, 0.55f, 0.18f),
             _materials.Metal);
         BuilderPaths.Cube("TopBar", visual.transform, new Vector3(0f, 0.8f, 0f), new Vector3(0.55f, 0.08f, 0.18f),
@@ -412,7 +439,7 @@ public static class WorkshopBuilder
         var assistant = CreateAssistant(assistantPrefab);
 
         var devices = new GameObject("Devices").transform;
-        CreateXrRig(devices);
+        XrRigRefs rig = CreateXrRig(devices);
         BuildUiTemplatePrefabs();
 
         var systemsRoot = new GameObject("Systems");
@@ -433,6 +460,22 @@ public static class WorkshopBuilder
 
         var screensRoot = new GameObject("Screens").transform;
         ScreenRefs screenRefs = CreateScreens(screensRoot, outcomes, journal, stats);
+        MenuRefs menu = CreateStartMenu(screensRoot);
+
+        var desktopPlayer = rig.Origin.AddComponent<DesktopPlayerController>();
+        desktopPlayer.Configure(rig.Camera, rig.CharacterController);
+        desktopPlayer.enabled = false;
+
+        var desktopInteractor = rig.Origin.AddComponent<DesktopInteractor>();
+        desktopInteractor.Configure(rig.Camera, rig.Manager);
+        desktopInteractor.enabled = false;
+
+        var gameMode = systemsRoot.AddComponent<GameModeController>();
+        gameMode.Configure(stageManager, menu.Canvas, rig.Simulator,
+            new[] { rig.LeftController, rig.RightController, rig.Locomotion }, rig.Modality,
+            desktopPlayer, desktopInteractor, rig.UiInput);
+        UnityEventTools.AddPersistentListener(menu.VrButton.onClick, gameMode.SelectVr);
+        UnityEventTools.AddPersistentListener(menu.DesktopButton.onClick, gameMode.SelectDesktop);
 
         var bindings = new List<StageManager.StageBinding>();
         foreach (var data in ProjectDataBuilder.Stages)
@@ -453,7 +496,7 @@ public static class WorkshopBuilder
             }
             bindings.Add(binding);
         }
-        stageManager.Configure(assistant, bindings, true);
+        stageManager.Configure(assistant, bindings, false);
         outcomes.Configure(stageManager, assistant, journal, stats);
         lift.ConfigureContext(stageManager, outcomes);
 
@@ -486,6 +529,7 @@ public static class WorkshopBuilder
         presenter.Configure(stageManager, screenRefs.StageLabel, screenRefs.Result, ProjectDataBuilder.Result);
 
         CreateEffects(screensRoot, outcomes);
+        AddWorkshopColliders(roomRoot);
         MarkEnvironmentStatic();
 
         var scenePaths = new[]
@@ -607,6 +651,28 @@ public static class WorkshopBuilder
         lamp.color = new Color(1f, 0.82f, 0.62f);
     }
 
+    private static int AddWorkshopColliders(Transform root)
+    {
+        int count = 0;
+        foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (filter.sharedMesh == null || !filter.gameObject.activeInHierarchy) continue;
+
+            var renderer = filter.GetComponent<MeshRenderer>();
+            if (renderer == null || !renderer.enabled) continue;
+
+            // У деталей, слотов и верстака уже есть коллайдер выше по иерархии.
+            if (filter.GetComponentInParent<Collider>() != null) continue;
+
+            var collider = filter.gameObject.AddComponent<MeshCollider>();
+            collider.sharedMesh = filter.sharedMesh;
+            count++;
+        }
+
+        Debug.Log($"[WorkshopBuilder] Коллайдеров мастерской добавлено: {count}");
+        return count;
+    }
+
     private static void MarkEnvironmentStatic()
     {
         const StaticEditorFlags flags = StaticEditorFlags.BatchingStatic |
@@ -646,6 +712,27 @@ public static class WorkshopBuilder
         public FilteredSocket[] Sockets;
     }
 
+    private sealed class MenuRefs
+    {
+        public Canvas Canvas;
+        public Button VrButton;
+        public Button DesktopButton;
+    }
+
+    private sealed class XrRigRefs
+    {
+        public GameObject Origin;
+        public Camera Camera;
+        public CharacterController CharacterController;
+        public XRInputModalityManager Modality;
+        public GameObject LeftController;
+        public GameObject RightController;
+        public GameObject Locomotion;
+        public GameObject Simulator;
+        public XRInteractionManager Manager;
+        public XRUIInputModule UiInput;
+    }
+
     private static StationRefs CreateWorkbench(Transform root)
     {
         var bench = new GameObject("Workbench").transform;
@@ -662,12 +749,7 @@ public static class WorkshopBuilder
                 _materials.Metal, keepCollider: true);
         }
         for (int i = 0; i < 3; i++)
-        {
-            BuilderPaths.Cube("Drawer" + i, bench, new Vector3(-4.1f + i * 1.4f, 0.62f, 3.02f),
-                new Vector3(1.2f, 0.36f, 0.05f), _materials.Dark);
-            BuilderPaths.Cube("DrawerHandle" + i, bench, new Vector3(-4.1f + i * 1.4f, 0.62f, 2.98f),
-                new Vector3(0.35f, 0.05f, 0.04f), _materials.Accent);
-        }
+            CreateDrawer(bench, i, -4.1f + i * 1.4f);
 
         var slots = new FilteredSocket[3];
         slots[0] = CreateSocket(bench, "socket_slot_1", 1, new Vector3(-3.6f, 0.99f, 3.7f), _materials.Slot1,
@@ -689,6 +771,92 @@ public static class WorkshopBuilder
             _materials.Metal);
 
         return new StationRefs { Sockets = slots };
+    }
+
+    private static void CreateDrawer(Transform bench, int index, float x)
+    {
+        var root = new GameObject("Drawer" + index);
+        root.transform.SetParent(bench, false);
+        root.transform.localPosition = new Vector3(x, 0.62f, 3.02f);
+
+        var moving = new GameObject("Moving").transform;
+        moving.SetParent(root.transform, false);
+
+        var facade = BuilderPaths.Cube("Facade", moving, Vector3.zero,
+            new Vector3(1.2f, 0.36f, 0.05f), _materials.Dark);
+        facade.AddComponent<BoxCollider>();
+        BuilderPaths.Cube("Handle", moving, new Vector3(0f, 0f, -0.06f),
+            new Vector3(0.35f, 0.05f, 0.04f), _materials.Accent);
+
+        BuilderPaths.Cube("Bottom", moving, new Vector3(0f, -0.15f, 0.32f),
+            new Vector3(1.12f, 0.03f, 0.58f), _materials.WoodTexture);
+        BuilderPaths.Cube("SideL", moving, new Vector3(-0.56f, 0f, 0.32f),
+            new Vector3(0.03f, 0.32f, 0.58f), _materials.WoodTexture);
+        BuilderPaths.Cube("SideR", moving, new Vector3(0.56f, 0f, 0.32f),
+            new Vector3(0.03f, 0.32f, 0.58f), _materials.WoodTexture);
+        BuilderPaths.Cube("Back", moving, new Vector3(0f, 0f, 0.62f),
+            new Vector3(1.12f, 0.32f, 0.03f), _materials.WoodTexture);
+
+        CreateDrawerContents(moving, index);
+
+        var simple = root.AddComponent<XRSimpleInteractable>();
+        simple.selectMode = InteractableSelectMode.Single;
+
+        var drawer = root.AddComponent<SlidingDrawer>();
+        drawer.Configure(moving, Vector3.zero, new Vector3(0f, 0f, -0.36f), index == 1);
+    }
+
+    private static void CreateDrawerContents(Transform moving, int index)
+    {
+        switch (index)
+        {
+            case 0:
+                BuilderPaths.Cube("FastenerTray", moving, new Vector3(-0.30f, -0.07f, 0.27f),
+                    new Vector3(0.36f, 0.12f, 0.28f), _materials.Crate);
+                for (int i = 0; i < 4; i++)
+                {
+                    BuilderPaths.Cylinder("Bolt" + i, moving,
+                        new Vector3(-0.38f + i * 0.075f, -0.01f, 0.24f),
+                        new Vector3(0.045f, 0.07f, 0.045f), _materials.Metal);
+                }
+                BuilderPaths.Cube("WrenchHandle", moving, new Vector3(0.18f, -0.09f, 0.31f),
+                    new Vector3(0.42f, 0.05f, 0.07f), _materials.Metal, Quaternion.Euler(0f, 18f, 0f));
+                BuilderPaths.Cube("WrenchJaw", moving, new Vector3(0.39f, -0.09f, 0.37f),
+                    new Vector3(0.10f, 0.05f, 0.14f), _materials.Metal, Quaternion.Euler(0f, 18f, 0f));
+                break;
+
+            case 1:
+                BuilderPaths.Cube("ToolTray", moving, new Vector3(0f, -0.08f, 0.30f),
+                    new Vector3(0.62f, 0.10f, 0.36f), _materials.Metal);
+                BuilderPaths.Cylinder("ScrewdriverA", moving, new Vector3(-0.20f, -0.02f, 0.28f),
+                    new Vector3(0.05f, 0.18f, 0.05f), _materials.Danger, Quaternion.Euler(90f, 0f, 0f));
+                BuilderPaths.Cylinder("ScrewdriverB", moving, new Vector3(0.02f, -0.02f, 0.28f),
+                    new Vector3(0.05f, 0.16f, 0.05f), _materials.Accent, Quaternion.Euler(90f, 0f, 0f));
+                BuilderPaths.Cube("Chisel", moving, new Vector3(0.23f, -0.06f, 0.30f),
+                    new Vector3(0.08f, 0.04f, 0.34f), _materials.WoodTexture, Quaternion.Euler(0f, 8f, 0f));
+                break;
+
+            default:
+                CreateSpareGear(moving, new Vector3(0.20f, -0.02f, 0.31f), 0.15f, _materials.Gear);
+                BuilderPaths.Cylinder("SpareBearing", moving, new Vector3(-0.28f, -0.05f, 0.28f),
+                    new Vector3(0.16f, 0.06f, 0.16f), _materials.Metal, Quaternion.Euler(90f, 0f, 0f));
+                BuilderPaths.Cube("Rag", moving, new Vector3(-0.30f, -0.10f, 0.47f),
+                    new Vector3(0.26f, 0.04f, 0.18f), _materials.Danger);
+                break;
+        }
+    }
+
+    private static void CreateSpareGear(Transform parent, Vector3 center, float radius, Material material)
+    {
+        BuilderPaths.Cylinder("SpareGearDisc", parent, center,
+            new Vector3(radius * 2f, 0.05f, radius * 2f), material, Quaternion.Euler(90f, 0f, 0f));
+        for (int i = 0; i < 8; i++)
+        {
+            float angle = i * Mathf.PI * 2f / 8f;
+            var position = center + new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
+            BuilderPaths.Cube("SpareGearTooth" + i, parent, position,
+                new Vector3(0.06f, 0.06f, 0.1f), material, Quaternion.Euler(0f, 0f, angle * Mathf.Rad2Deg));
+        }
     }
 
     private static FilteredSocket CreateSocket(Transform parent, string socketId, int number, Vector3 position,
@@ -848,8 +1016,10 @@ public static class WorkshopBuilder
         return instance.GetComponent<AssistantController>();
     }
 
-    private static void CreateXrRig(Transform devices)
+    private static XrRigRefs CreateXrRig(Transform devices)
     {
+        var refs = new XrRigRefs();
+
         var originPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(XrOriginPrefabPath);
         if (originPrefab != null)
         {
@@ -873,6 +1043,17 @@ public static class WorkshopBuilder
 
             foreach (var ray in origin.GetComponentsInChildren<XRRayInteractor>(true))
                 ray.enableUIInteraction = true;
+
+            refs.Origin = origin;
+            refs.Camera = origin.GetComponentInChildren<Camera>(true);
+            refs.CharacterController = origin.GetComponent<CharacterController>();
+            refs.Modality = origin.GetComponent<XRInputModalityManager>();
+            if (cameraOffset != null)
+            {
+                refs.LeftController = cameraOffset.Find("Left Controller")?.gameObject;
+                refs.RightController = cameraOffset.Find("Right Controller")?.gameObject;
+            }
+            refs.Locomotion = origin.transform.Find("Locomotion")?.gameObject;
         }
         else
         {
@@ -886,13 +1067,24 @@ public static class WorkshopBuilder
             simulator.name = "XR Device Simulator";
             simulator.transform.position = Vector3.zero;
             simulator.transform.rotation = Quaternion.identity;
+            simulator.SetActive(false);
+            refs.Simulator = simulator;
         }
 
-        new GameObject("XR Interaction Manager", typeof(XRInteractionManager));
+        var manager = new GameObject("XR Interaction Manager", typeof(XRInteractionManager));
+        refs.Manager = manager.GetComponent<XRInteractionManager>();
 
         var eventSystem = new GameObject("EventSystem", typeof(EventSystem), typeof(XRUIInputModule));
         var input = eventSystem.GetComponent<XRUIInputModule>();
-        if (input != null) input.enableXRInput = true;
+        if (input != null)
+        {
+            input.enableXRInput = true;
+            input.enableMouseInput = true;
+            input.enableTouchInput = true;
+            refs.UiInput = input;
+        }
+
+        return refs;
     }
 
     private static void BuildUiTemplatePrefabs()
@@ -944,6 +1136,42 @@ public static class WorkshopBuilder
         refs.Result = CreateResultScreen(root, stats);
         ConfigureScreenCanvases();
         return refs;
+    }
+
+    private static MenuRefs CreateStartMenu(Transform root)
+    {
+        var canvas = BuilderPaths.CreateCanvas("Menu_Main", root, new Vector2(1500f, 860f), 0.001f);
+        canvas.transform.position = new Vector3(0f, 1.62f, 0.55f);
+        canvas.transform.rotation = Quaternion.identity;
+        canvas.worldCamera = Camera.main;
+
+        BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(1500f, 860f), Vector2.zero,
+            new Color(0.012f, 0.03f, 0.05f, 0.98f));
+        BuilderPaths.CreatePanel(canvas.transform, "TopLine", new Vector2(1440f, 5f), new Vector2(0f, 388f),
+            new Color(0.3f, 0.75f, 1f, 0.9f));
+        BuilderPaths.CreatePanel(canvas.transform, "BottomLine", new Vector2(1440f, 5f), new Vector2(0f, -388f),
+            new Color(0.3f, 0.75f, 1f, 0.9f));
+
+        BuilderPaths.CreateText(canvas.transform, "Title", "ИНЖЕНЕРНАЯ МАСТЕРСКАЯ",
+            new Vector2(0f, 305f), new Vector2(1380f, 110f), 58f, new Color(0.5f, 0.88f, 1f));
+        BuilderPaths.CreateText(canvas.transform, "Subtitle", "Группа 09 · этапы 2–5 · практикум",
+            new Vector2(0f, 226f), new Vector2(1200f, 60f), 34f, new Color(0.7f, 0.78f, 0.86f));
+        BuilderPaths.CreateText(canvas.transform, "Prompt", "Выберите способ управления",
+            new Vector2(0f, 118f), new Vector2(1200f, 80f), 46f, Color.white);
+
+        var vr = BuilderPaths.CreateButton(canvas.transform, "Button_VR", "3D с контроллерами",
+            new Vector2(-355f, -30f), new Vector2(620f, 170f), new Color(0.08f, 0.31f, 0.52f), 42f);
+        var desktop = BuilderPaths.CreateButton(canvas.transform, "Button_Desktop", "Обычное управление с ПК",
+            new Vector2(355f, -30f), new Vector2(620f, 170f), new Color(0.10f, 0.36f, 0.22f), 42f);
+
+        BuilderPaths.CreateText(canvas.transform, "VrHint", "VR · OpenXR · XR Interaction Toolkit",
+            new Vector2(-355f, -150f), new Vector2(620f, 70f), 26f, new Color(0.62f, 0.72f, 0.8f));
+        BuilderPaths.CreateText(canvas.transform, "DesktopHint", "WASD · обзор ПКМ · действие ЛКМ",
+            new Vector2(355f, -150f), new Vector2(620f, 70f), 26f, new Color(0.62f, 0.72f, 0.8f));
+        BuilderPaths.CreateText(canvas.transform, "Hint", "Меню можно нажать лучом контроллера или мышью",
+            new Vector2(0f, -330f), new Vector2(1380f, 60f), 28f, new Color(0.5f, 0.6f, 0.68f));
+
+        return new MenuRefs { Canvas = canvas, VrButton = vr, DesktopButton = desktop };
     }
 
     private static void ConfigureScreenCanvases()

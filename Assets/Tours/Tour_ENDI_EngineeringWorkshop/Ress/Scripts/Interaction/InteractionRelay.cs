@@ -60,4 +60,11 @@ public class InteractionRelay : MonoBehaviour
 
     private void Raise(InteractionKind kind)
         => InteractionBus.Raise(new InteractionEvent(kind, _objectId));
+
+    /// <summary>Событие от клика мышью в режиме ПК, когда XR-интерактор не участвует.</summary>
+    public void RaiseDesktop(InteractionKind kind)
+    {
+        LastHolder = null;
+        Raise(kind);
+    }
 }

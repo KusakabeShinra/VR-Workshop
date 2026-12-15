@@ -242,6 +242,7 @@ public static class BuilderPaths
         var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
         if (withGroup) go.AddComponent<CanvasGroup>();
         go.AddComponent<TrackedDeviceGraphicRaycaster>();
+        go.AddComponent<GraphicRaycaster>();
         go.transform.SetParent(parent, false);
 
         var canvas = go.GetComponent<Canvas>();

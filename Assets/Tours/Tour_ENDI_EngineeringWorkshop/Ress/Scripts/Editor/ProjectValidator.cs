@@ -69,6 +69,8 @@ public static class ProjectValidator
         ValidateMechanics(roots, all);
         ValidateHighlights(roots);
         ValidateEnvironment(roots, all);
+        ValidateGameModes(roots);
+        ValidateMotionAndCollisions(roots, all);
 
         foreach (var warning in Warnings) Debug.LogWarning("[Validate] " + warning);
         foreach (var error in Errors) Debug.LogError("[Validate] " + error);
@@ -369,6 +371,8 @@ public static class ProjectValidator
                 Errors.Add($"{canvas.name}: нет TrackedDeviceGraphicRaycaster");
             else if (raycaster.blockingMask.value != ~0)
                 Errors.Add($"{canvas.name}: Blocking Mask не All");
+            if (canvas.GetComponent<GraphicRaycaster>() == null)
+                Errors.Add($"{canvas.name}: нет GraphicRaycaster для мыши");
             if (canvas.worldCamera == null)
                 Warnings.Add($"{canvas.name}: не задана Event Camera");
             var scale = canvas.transform.localScale;
@@ -441,6 +445,13 @@ public static class ProjectValidator
         if (outcomes == null) Errors.Add("Нет OutcomePlayer");
         if (move == null) Errors.Add("Нет LoadMover");
 
+        if (move != null)
+        {
+            var moveSo = new SerializedObject(move);
+            Check(moveSo, "_load", "LoadMover");
+            Check(moveSo, "_platformPoint", "LoadMover");
+        }
+
         if (lift != null)
         {
             var so = new SerializedObject(lift);
@@ -511,6 +522,111 @@ public static class ProjectValidator
             Errors.Add($"Камер в сцене: {cameras.Length}, ожидалась одна (XR Origin)");
         else if (cameras[0].GetComponentInParent<XROrigin>() == null)
             Errors.Add($"Камера '{cameras[0].name}' не принадлежит XR Origin");
+    }
+
+    private static void ValidateGameModes(GameObject[] roots)
+    {
+        var manager = roots.SelectMany(r => r.GetComponentsInChildren<StageManager>(true)).FirstOrDefault();
+        if (manager != null)
+        {
+            var so = new SerializedObject(manager);
+            var autoStart = so.FindProperty("_autoStart");
+            if (autoStart == null) Errors.Add("StageManager: нет поля _autoStart");
+            else if (autoStart.boolValue)
+                Errors.Add("StageManager: автозапуск должен быть выключен до выбора режима");
+        }
+
+        var mode = FindOne<GameModeController>(roots, "GameModeController");
+        if (mode != null)
+        {
+            var so = new SerializedObject(mode);
+            Check(so, "_stages", "GameModeController");
+            Check(so, "_menuCanvas", "GameModeController");
+            Check(so, "_simulator", "GameModeController");
+            Check(so, "_desktopPlayer", "GameModeController");
+            Check(so, "_desktopInteractor", "GameModeController");
+            Check(so, "_uiInput", "GameModeController");
+            var xrObjects = so.FindProperty("_xrObjects");
+            if (xrObjects == null || xrObjects.arraySize < 3)
+                Errors.Add("GameModeController: не назначены XR-контроллеры и locomotion");
+        }
+
+        var menu = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+            .FirstOrDefault(t => t.name == "Menu_Main");
+        if (menu == null)
+            Errors.Add("Нет стартового меню Menu_Main");
+        else
+        {
+            var canvas = menu.GetComponent<Canvas>();
+            if (canvas == null) Errors.Add("Menu_Main: нет Canvas");
+            else
+            {
+                if (canvas.renderMode != RenderMode.WorldSpace)
+                    Errors.Add("Menu_Main: Render Mode не World Space");
+                if (Mathf.Abs(canvas.transform.localScale.x - 0.001f) > 0.0001f)
+                    Errors.Add($"Menu_Main: масштаб {canvas.transform.localScale}, ожидался 0,001");
+                if (canvas.GetComponent<GraphicRaycaster>() == null)
+                    Errors.Add("Menu_Main: нет GraphicRaycaster");
+            }
+
+            int buttons = menu.GetComponentsInChildren<Button>(true).Length;
+            if (buttons < 2) Errors.Add($"Menu_Main: кнопок {buttons}, ожидалось 2");
+            foreach (var name in new[] { "Button_VR", "Button_Desktop" })
+                if (menu.Find(name) == null) Errors.Add($"Menu_Main: нет кнопки {name}");
+        }
+
+        var desktopPlayer = FindOne<DesktopPlayerController>(roots, "DesktopPlayerController");
+        FindOne<DesktopInteractor>(roots, "DesktopInteractor");
+        if (desktopPlayer != null && desktopPlayer.GetComponent<CharacterController>() == null)
+            Errors.Add("DesktopPlayerController: нет CharacterController на XR Origin");
+
+        if (!roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+                .Any(t => t.name == "XR Device Simulator"))
+            Errors.Add("Нет XR Device Simulator");
+    }
+
+    private static void ValidateMotionAndCollisions(GameObject[] roots, Transform[] all)
+    {
+        int meshColliders = all.Count(t => t.GetComponent<MeshCollider>() != null);
+        int colliders = all.Count(t => t.GetComponent<Collider>() != null);
+        Debug.Log($"[Validate] Коллайдеров: {colliders}, MeshCollider: {meshColliders}");
+        if (meshColliders < 200)
+            Errors.Add($"MeshCollider в мастерской: {meshColliders}, ожидалось не меньше 200");
+
+        var drawers = all.Where(t => t.GetComponent<SlidingDrawer>() != null).ToArray();
+        if (drawers.Length != 3) Errors.Add($"SlidingDrawer: найдено {drawers.Length}, ожидалось 3");
+        foreach (var drawer in drawers)
+        {
+            int meshes = drawer.GetComponentsInChildren<MeshFilter>(true).Length;
+            if (meshes < 6) Errors.Add($"{drawer.name}: пустой ящик ({meshes} мешей)");
+            if (drawer.GetComponentsInChildren<Collider>(true).Length == 0)
+                Errors.Add($"{drawer.name}: нет коллайдеров");
+        }
+
+        int spinners = roots.SelectMany(r => r.GetComponentsInChildren<GearSpinner>(true)).Count();
+        int mechanisms = roots.SelectMany(r => r.GetComponentsInChildren<MechanismAnimator>(true)).Count();
+        if (spinners < 5) Errors.Add($"GearSpinner в сцене: {spinners}, ожидалось не меньше 5");
+        if (mechanisms < 3) Errors.Add($"MechanismAnimator в сцене: {mechanisms}, ожидалось не меньше 3");
+
+        foreach (var (prefabName, minSpinners) in new[]
+                 {
+                     ("SM_ItemGearSmallBig", 2),
+                     ("SM_ItemGearBigSmall", 2),
+                     ("SM_ItemPulley2", 1)
+                 })
+        {
+            var path = BuilderPaths.Prefabs + "/Interactables/" + prefabName + ".prefab";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null)
+            {
+                Errors.Add($"Нет префаба {prefabName}");
+                continue;
+            }
+            if (prefab.GetComponentsInChildren<GearSpinner>(true).Length < minSpinners)
+                Errors.Add($"{prefabName}: нет анимации вращения ({minSpinners} GearSpinner)");
+            if (prefab.GetComponentInChildren<MechanismAnimator>(true) == null)
+                Errors.Add($"{prefabName}: нет MechanismAnimator");
+        }
     }
 
     private static void ValidateHighlights(GameObject[] roots)

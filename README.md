@@ -1,16 +1,40 @@
 # VR-тренажёр «Инженерная мастерская» (группа 09)
 
 Проект по ТЗ этапов 2–5: каркас сценария, VR-взаимодействия, механика подъёма груза и интерфейс.
-Сценарий проходится от S01 до S06, все рабочие экраны живут в мире и нажимаются лучом контроллера.
+Сценарий проходится от S01 до S06, все рабочие экраны живут в мире и нажимаются лучом контроллера
+или мышью.
 
 ## 1. Быстрый старт
 
 1. Откройте проект в **Unity 6000.2.6f2** (Unity 6.2).
 2. Откройте сцену `Assets/Tours/Tour_ENDI_EngineeringWorkshop/Ress/Scenes/Main_Stage5.unity`.
 3. Включите `Play`.
-4. В редакторе сценарий можно проходить без шлема через **XR Device Simulator** (уже в сцене).
+4. В стартовом меню выберите режим:
+   - **3D с контроллерами** — VR-контроллеры (XR Interaction Toolkit); в редакторе дополнительно
+     включается **XR Device Simulator**;
+   - **Обычное управление с ПК** — ходьба с клавиатуры и взаимодействие мышью, без шлема.
 
-Проверка без шлема:
+Сценарий начинается с S01 только после выбора режима. До этого `ScenarioControls` не переключает этапы.
+
+### Режим ПК
+
+| Действие | Клавиша |
+| --- | --- |
+| Движение | `WASD` |
+| Бег | `Shift` |
+| Прыжок | `Space` |
+| Обзор | удерживать **ПКМ**, вести мышь |
+| Взаимодействие | **ЛКМ** по детали, слоту, кнопке или ящику |
+| Отпустить курсор | `Esc` |
+
+ЛКМ по детали отправляет её в ближайший подходящий слот, ЛКМ по слоту вынимает деталь.
+Кнопка «Испытание» нажимается кликом, ящик верстака открывается и закрывается кликом.
+Окружение, верстак и ящики имеют коллайдеры, поэтому игрок не проходит сквозь них.
+
+### VR-режим в редакторе
+
+В режиме «3D с контроллерами» работает **XR Device Simulator** (клавиша `R` переключает режим мыши,
+`\` — захват/освобождение курсора). Полная подсказка есть в панели симулятора в Play Mode.
 
 | Действие | Клавиша |
 | --- | --- |
@@ -18,12 +42,9 @@
 | Предыдущий этап | `B` |
 | Начать сценарий заново | `F5` |
 
-Клавиши работают через `ScenarioControls`; в шлеме этапы переключаются автоматически по результатам действий,
-а также кнопкой «Испытание» (`btn_test`). Клавиша `R` в симуляторе переключает режим мыши, поэтому сброс
-сценария вынесен на `F5`.
-
-Для ходьбы без шлема: `WASD` — движение, мышь — обзор, `\` — захват/освобождение курсора.
-Полная подсказка по управлению есть в панели **XR Device Simulator** в Play Mode.
+Клавиши работают через `ScenarioControls` после старта сценария; в шлеме этапы переключаются
+автоматически по результатам действий, а также кнопкой «Испытание» (`btn_test`). Клавиша `R`
+в симуляторе занята переключением режима мыши, поэтому сброс сценария вынесен на `F5`.
 
 ## 2. Версии и пакеты
 
@@ -106,8 +127,11 @@ Assets/
       Core/         StageManager, StageData, StageFlow, ScenarioControls, LineLibrary
       Assistant/    AssistantController, Billboard
       Highlight/    HighlightRegistry, HighlightTarget
-      Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay, …
-      Mechanics/    LiftMechanic, MechanismData, OutcomePlayer, JournalService, …
+      Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay,
+                    SlidingDrawer, ReturnToHome, ToggleInteractable, Haptics
+      Mechanics/    LiftMechanic, LoadMover, GearSpinner, MechanismAnimator,
+                    MechanismData, OutcomePlayer, JournalService, …
+      Player/       GameModeController, DesktopPlayerController, DesktopInteractor
       UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen, …
       Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
                     ImportedAssetInspector, ImportedPreview, ScenePreview, StageManagerEditor
@@ -129,7 +153,18 @@ Assets/
 ## 6. Архитектура
 
 - `StageManager` — единственный владелец текущего этапа. Читает `StageData`, шлёт события
-  `StageEntered`, `StageExited`, `InteractionReceived`.
+  `StageEntered`, `StageExited`, `InteractionReceived`. Автозапуск отключён: S01 стартует после
+  выбора режима в меню.
+- `GameModeController` — стартовое меню и переключение режимов. В режиме ПК выключает
+  `XR Device Simulator`, XR-контроллеры и locomotion, включает `DesktopPlayerController`
+  и `DesktopInteractor`. В VR-режиме оставляет XR-контроллеры и симулятор.
+- `DesktopPlayerController` — ходьба от первого лица на `CharacterController` из XR Origin:
+  `WASD`, `Shift`, `Space`, обзор по ПКМ, `Esc` для курсора.
+- `DesktopInteractor` — клики мышью по мировым объектам: деталь отправляется в ближайший
+  подходящий `FilteredSocket`, слот вынимает деталь, кнопки и выдвижные ящики срабатывают по ЛКМ.
+- `SlidingDrawer` — плавное открытие/закрытие ящика верстака; внутри лежат инструменты и детали.
+- `GearSpinner` / `MechanismAnimator` — вращение шестерён и шкива во время испытания;
+  направление и скорость зависят от передаточного отношения и исхода.
 - `AssistantController` — проигрывает реплики из `LineLibrary`, показывает субтитры, умеет `IsBusy`.
 - `HighlightRegistry` / `HighlightTarget` — включает и снимает подсветку по ID.
 - `InteractionBus` — все действия объектов приходят сюда с ID; `StageManager` и механики подписаны на события.

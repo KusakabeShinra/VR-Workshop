@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 7042028823310634201}
   - component: {fileID: 4024627695347740436}
   - component: {fileID: 8471276708211181543}
+  - component: {fileID: 8135025599250827904}
   - component: {fileID: 7999547359332205835}
   m_Layer: 0
   m_Name: Screen_Base
@@ -118,6 +119,23 @@ MonoBehaviour:
     serializedVersion: 2
     m_Bits: 4294967295
   m_RaycastTriggerInteraction: 1
+--- !u!114 &8135025599250827904
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5745915868814147695}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc42784cf147c0c48a680349fa168899, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.GraphicRaycaster
+  m_IgnoreReversedGraphics: 1
+  m_BlockingObjects: 0
+  m_BlockingMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
 --- !u!114 &7999547359332205835
 MonoBehaviour:
   m_ObjectHideFlags: 0

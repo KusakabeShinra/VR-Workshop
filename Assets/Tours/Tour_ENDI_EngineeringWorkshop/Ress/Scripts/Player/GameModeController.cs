@@ -1,0 +1,110 @@
+using System;
+using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+
+public enum GameMode
+{
+    NotSelected,
+    Vr,
+    Desktop
+}
+
+/// <summary>
+/// Стартовый выбор режима: VR-контроллеры или обычное управление с ПК.
+/// До выбора режима сценарий не запускается, XR Device Simulator выключен,
+/// поэтому меню можно нажать лучом контроллера или мышью.
+/// </summary>
+[DefaultExecutionOrder(-50)]
+public class GameModeController : MonoBehaviour
+{
+    [SerializeField] private StageManager _stages;
+    [SerializeField] private Canvas _menuCanvas;
+    [SerializeField] private GameObject _simulator;
+    [SerializeField] private GameObject[] _xrObjects = Array.Empty<GameObject>();
+    [SerializeField] private XRInputModalityManager _modality;
+    [SerializeField] private DesktopPlayerController _desktopPlayer;
+    [SerializeField] private DesktopInteractor _desktopInteractor;
+    [SerializeField] private XRUIInputModule _uiInput;
+
+    public GameMode Mode { get; private set; } = GameMode.NotSelected;
+    public bool HasSelectedMode => Mode != GameMode.NotSelected;
+
+    public void Configure(StageManager stages, Canvas menuCanvas, GameObject simulator,
+        GameObject[] xrObjects, XRInputModalityManager modality, DesktopPlayerController desktopPlayer,
+        DesktopInteractor desktopInteractor, XRUIInputModule uiInput)
+    {
+        _stages = stages;
+        _menuCanvas = menuCanvas;
+        _simulator = simulator;
+        _xrObjects = xrObjects ?? Array.Empty<GameObject>();
+        _modality = modality;
+        _desktopPlayer = desktopPlayer;
+        _desktopInteractor = desktopInteractor;
+        _uiInput = uiInput;
+    }
+
+    private void Awake()
+    {
+        if (_stages == null) _stages = FindFirstObjectByType<StageManager>();
+        if (_uiInput == null) _uiInput = FindFirstObjectByType<XRUIInputModule>();
+
+        if (_menuCanvas != null) _menuCanvas.gameObject.SetActive(true);
+        if (_simulator != null) _simulator.SetActive(false);
+        if (_desktopPlayer != null) _desktopPlayer.enabled = false;
+        if (_desktopInteractor != null) _desktopInteractor.enabled = false;
+
+        if (_uiInput != null)
+        {
+            _uiInput.enableXRInput = true;
+            _uiInput.enableMouseInput = true;
+            _uiInput.enableTouchInput = true;
+        }
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
+    public void SelectVr() => Apply(GameMode.Vr);
+
+    public void SelectDesktop() => Apply(GameMode.Desktop);
+
+    private void Apply(GameMode mode)
+    {
+        if (Mode != GameMode.NotSelected)
+        {
+            Debug.LogWarning($"[GameMode] Режим уже выбран: {Mode}", this);
+            return;
+        }
+
+        Mode = mode;
+        bool vr = mode == GameMode.Vr;
+
+        if (_menuCanvas != null) _menuCanvas.gameObject.SetActive(false);
+        if (_simulator != null) _simulator.SetActive(vr);
+
+        if (_xrObjects != null)
+            foreach (var obj in _xrObjects)
+                if (obj != null) obj.SetActive(vr);
+
+        if (_modality != null) _modality.enabled = vr;
+        if (_desktopPlayer != null) _desktopPlayer.enabled = !vr;
+        if (_desktopInteractor != null) _desktopInteractor.enabled = !vr;
+
+        if (_uiInput != null)
+        {
+            _uiInput.enableXRInput = vr;
+            _uiInput.enableMouseInput = true;
+        }
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        Debug.Log(vr
+            ? "[GameMode] Выбран режим VR-контроллеров (XR Device Simulator включён)."
+            : "[GameMode] Выбран режим ПК: WASD, обзор — ПКМ, взаимодействие — ЛКМ.", this);
+
+        if (_stages != null) _stages.GoTo(0);
+        else Debug.LogError("[GameMode] Не назначен StageManager", this);
+    }
+}
