@@ -27,8 +27,14 @@ public class StageFlow : MonoBehaviour
         _advanceDelay = advanceDelay;
     }
 
+    private void Awake()
+    {
+        ResolveQuestionScreen();
+    }
+
     private void OnEnable()
     {
+        ResolveQuestionScreen();
         if (_stages == null) return;
         _stages.StageEntered += OnStageEntered;
         _stages.StageExited += OnStageExited;
@@ -59,6 +65,7 @@ public class StageFlow : MonoBehaviour
     {
         if (_advance != null) StopCoroutine(_advance);
         _advance = null;
+        ResolveQuestionScreen();
         if (data != null && data.stageId == _questionStageId && _questionScreen != null)
             _questionScreen.HideInstant();
     }
@@ -99,5 +106,23 @@ public class StageFlow : MonoBehaviour
             while (_assistant.IsBusy) yield return null;
         if (_stages != null) _stages.Next();
         _advance = null;
+    }
+
+    private void ResolveQuestionScreen()
+    {
+        if (_questionScreen != null && _questionScreen.gameObject.scene.IsValid()
+            && _questionScreen.gameObject.scene.isLoaded)
+            return;
+
+        var screens = UnityEngine.Object.FindObjectsByType<QuestionScreen>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var screen in screens)
+        {
+            if (screen != null && screen.gameObject.scene.IsValid() && screen.gameObject.scene.isLoaded)
+            {
+                _questionScreen = screen;
+                return;
+            }
+        }
     }
 }

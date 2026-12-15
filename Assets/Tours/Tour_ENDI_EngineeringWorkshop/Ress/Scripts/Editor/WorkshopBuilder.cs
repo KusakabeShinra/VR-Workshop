@@ -1198,7 +1198,11 @@ public static class WorkshopBuilder
         }
 
         var path = BuilderPaths.UIPrefabs + "/" + fileName + ".prefab";
-        return PrefabUtility.SaveAsPrefabAssetAndConnect(screen, path, InteractionMode.AutomatedAction);
+        PrefabUtility.SaveAsPrefabAssetAndConnect(screen, path, InteractionMode.AutomatedAction);
+        // SaveAsPrefabAssetAndConnect returns the asset, but the scene object stays a
+        // connected instance. References must point to that instance, otherwise the
+        // runtime scripts would drive an off-scene prefab asset.
+        return screen;
     }
 
     private static void CreateStageHud(Transform root, ScreenRefs refs)

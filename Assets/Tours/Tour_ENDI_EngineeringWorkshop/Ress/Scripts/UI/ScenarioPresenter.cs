@@ -16,8 +16,14 @@ public class ScenarioPresenter : MonoBehaviour
         _resultData = resultData;
     }
 
+    private void Awake()
+    {
+        ResolveResultScreen();
+    }
+
     private void OnEnable()
     {
+        ResolveResultScreen();
         if (_stages == null) return;
         _stages.StageEntered += OnStageEntered;
         _stages.ScenarioCompleted += OnScenarioCompleted;
@@ -44,7 +50,26 @@ public class ScenarioPresenter : MonoBehaviour
 
     private void OnScenarioCompleted()
     {
+        ResolveResultScreen();
         if (_resultScreen != null && _resultData != null)
             _resultScreen.ShowResult(_resultData);
+    }
+
+    private void ResolveResultScreen()
+    {
+        if (_resultScreen != null && _resultScreen.gameObject.scene.IsValid()
+            && _resultScreen.gameObject.scene.isLoaded)
+            return;
+
+        var screens = UnityEngine.Object.FindObjectsByType<ResultScreen>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var screen in screens)
+        {
+            if (screen != null && screen.gameObject.scene.IsValid() && screen.gameObject.scene.isLoaded)
+            {
+                _resultScreen = screen;
+                return;
+            }
+        }
     }
 }

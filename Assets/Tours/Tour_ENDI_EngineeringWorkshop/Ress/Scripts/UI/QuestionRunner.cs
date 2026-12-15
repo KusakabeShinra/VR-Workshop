@@ -17,6 +17,7 @@ public class QuestionRunner : MonoBehaviour
     [SerializeField] private ScoreEvent _onCompleted = new();
 
     private readonly List<string> _queue = new();
+    private QuestionScreen _subscribedScreen;
     private int _next;
     private int _firstTry;
 
@@ -34,24 +35,32 @@ public class QuestionRunner : MonoBehaviour
         _allowRetry = allowRetry;
     }
 
+    private void Awake()
+    {
+        ResolveSceneReferences();
+    }
+
     private void OnEnable()
     {
-        if (_screen != null) _screen.Finished += OnFinished;
+        SubscribeToScreen();
     }
 
     private void OnDisable()
     {
-        if (_screen != null) _screen.Finished -= OnFinished;
+        if (_subscribedScreen != null) _subscribedScreen.Finished -= OnFinished;
+        _subscribedScreen = null;
     }
 
     public void StartRun(string csv)
     {
+        SubscribeToScreen();
         StopAllCoroutines();
         StartCoroutine(WaitAndStart(csv));
     }
 
     public void ShowPrompt(string id)
     {
+        SubscribeToScreen();
         if (_set == null || _screen == null) return;
         var question = _set.Get(id);
         if (question == null)
@@ -67,6 +76,7 @@ public class QuestionRunner : MonoBehaviour
     {
         while (_assistant != null && _assistant.IsBusy) yield return null;
 
+        ResolveSceneReferences();
         _queue.Clear();
         foreach (var raw in (csv ?? string.Empty).Split(','))
         {
@@ -83,6 +93,7 @@ public class QuestionRunner : MonoBehaviour
 
     private void ShowNext()
     {
+        SubscribeToScreen();
         if (_set == null || _screen == null) return;
         while (_next < _queue.Count)
         {
@@ -106,6 +117,39 @@ public class QuestionRunner : MonoBehaviour
     {
         if (firstTry) _firstTry++;
         ShowNext();
+    }
+
+    private void SubscribeToScreen()
+    {
+        ResolveSceneReferences();
+        if (_subscribedScreen == _screen) return;
+
+        if (_subscribedScreen != null) _subscribedScreen.Finished -= OnFinished;
+        _subscribedScreen = _screen;
+        if (_subscribedScreen != null) _subscribedScreen.Finished += OnFinished;
+    }
+
+    private void ResolveSceneReferences()
+    {
+        if (!IsSceneObject(_screen))
+            _screen = FindSceneScreen();
+
+        if (_screen != null && !IsSceneObject(_placer))
+            _placer = _screen.GetComponent<ScreenPlacer>();
+    }
+
+    private static bool IsSceneObject(Component obj)
+    {
+        return obj != null && obj.gameObject.scene.IsValid() && obj.gameObject.scene.isLoaded;
+    }
+
+    private static QuestionScreen FindSceneScreen()
+    {
+        var screens = UnityEngine.Object.FindObjectsByType<QuestionScreen>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var screen in screens)
+            if (IsSceneObject(screen)) return screen;
+        return null;
     }
 
     [ContextMenu("Проверить реплики вопросов")]
