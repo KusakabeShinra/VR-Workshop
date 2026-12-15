@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.XR.Interaction.Toolkit;
@@ -41,9 +42,11 @@ public class DesktopInteractor : MonoBehaviour
     {
         if (_camera == null) return;
         if (!LeftMousePressed()) return;
-        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
 
-        Ray ray = _camera.ScreenPointToRay(MousePosition());
+        Vector2 mousePosition = MousePosition();
+        if (TryClickUI(mousePosition)) return;
+
+        Ray ray = _camera.ScreenPointToRay(mousePosition);
         if (!Physics.Raycast(ray, out var hit, _distance, ~0, QueryTriggerInteraction.Collide))
             return;
 
@@ -77,11 +80,35 @@ public class DesktopInteractor : MonoBehaviour
 
     private void HandleButton(XRSimpleInteractable simple)
     {
+        // Внешнее состояние кнопки (нажата на время испытания) меняет LiftMechanic,
+        // поэтому здесь только отправляем событие нажатия.
         var relay = simple.GetComponent<InteractionRelay>();
         relay?.RaiseDesktop(InteractionKind.Pressed);
+    }
 
-        var toggle = simple.GetComponent<ToggleInteractable>();
-        if (toggle != null) toggle.Set(!toggle.IsOn);
+    private static bool TryClickUI(Vector2 screenPosition)
+    {
+        var eventSystem = EventSystem.current;
+        if (eventSystem == null) return false;
+
+        var pointer = new PointerEventData(eventSystem)
+        {
+            position = screenPosition,
+            button = PointerEventData.InputButton.Left
+        };
+        var results = new List<RaycastResult>();
+        eventSystem.RaycastAll(pointer, results);
+        foreach (var result in results)
+        {
+            var handler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(result.gameObject);
+            if (handler == null) continue;
+
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.pointerDownHandler);
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.pointerUpHandler);
+            ExecuteEvents.Execute(handler, pointer, ExecuteEvents.pointerClickHandler);
+            return true;
+        }
+        return false;
     }
 
     private static void EjectSocket(FilteredSocket socket)
@@ -90,7 +117,7 @@ public class DesktopInteractor : MonoBehaviour
         var selected = socket.firstInteractableSelected as Component;
         var home = selected != null ? selected.GetComponentInParent<ReturnToHome>() : null;
         socket.Eject();
-        home?.Respawn();
+        if (home != null) home.Return();
     }
 
     private void HandleGrab(XRGrabInteractable grab)

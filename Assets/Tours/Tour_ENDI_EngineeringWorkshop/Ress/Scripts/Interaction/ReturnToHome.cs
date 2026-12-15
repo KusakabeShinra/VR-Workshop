@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
@@ -10,20 +11,39 @@ public class ReturnToHome : MonoBehaviour
 
     private XRBaseInteractable _interactable;
     private Rigidbody _rigidbody;
+    private Collider[] _colliders = new Collider[0];
     private Vector3 _homePosition;
     private Quaternion _homeRotation;
+    private Coroutine _returnRoutine;
+    private bool _returning;
     private float _timer;
+
+    public bool IsReturning => _returning;
 
     private void Awake()
     {
         _interactable = GetComponent<XRBaseInteractable>();
         _rigidbody = GetComponent<Rigidbody>();
+        _colliders = GetComponentsInChildren<Collider>(true);
         _homePosition = transform.position;
         _homeRotation = transform.rotation;
+
+        // Детали двигаются кинематически через Transform. Интерполяция в этом
+        // случае даёт визуальное отставание и дёрганье при возврате.
+        if (_rigidbody != null) _rigidbody.interpolation = RigidbodyInterpolation.None;
+    }
+
+    private void OnDisable()
+    {
+        if (_returnRoutine != null) StopCoroutine(_returnRoutine);
+        _returnRoutine = null;
+        _returning = false;
+        SetCollidersEnabled(true);
     }
 
     private void Update()
     {
+        if (_returning) return;
         if (_interactable == null || _rigidbody == null) return;
         if (_interactable.isSelected)
         {
@@ -43,7 +63,53 @@ public class ReturnToHome : MonoBehaviour
         if (_timer >= _delay) Respawn();
     }
 
+    /// <summary>Плавно убирает деталь обратно на исходное место.</summary>
+    public void Return(float seconds = 0.35f)
+    {
+        if (!isActiveAndEnabled)
+        {
+            Respawn();
+            return;
+        }
+
+        if (_returnRoutine != null) StopCoroutine(_returnRoutine);
+        _returnRoutine = StartCoroutine(ReturnRoutine(Mathf.Max(0.01f, seconds)));
+    }
+
     public void Respawn()
+    {
+        if (_returnRoutine != null) StopCoroutine(_returnRoutine);
+        _returnRoutine = null;
+        _returning = false;
+        SetCollidersEnabled(true);
+        TeleportHome();
+    }
+
+    private IEnumerator ReturnRoutine(float seconds)
+    {
+        _returning = true;
+        SetCollidersEnabled(false);
+
+        Vector3 from = transform.position;
+        Quaternion fromRotation = transform.rotation;
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            float k = Mathf.Clamp01(t / seconds);
+            k = k * k * (3f - 2f * k);
+            Vector3 position = Vector3.LerpUnclamped(from, _homePosition, k);
+            position.y += Mathf.Sin(k * Mathf.PI) * 0.08f;
+            transform.SetPositionAndRotation(position,
+                Quaternion.SlerpUnclamped(fromRotation, _homeRotation, k));
+            yield return null;
+        }
+
+        TeleportHome();
+        SetCollidersEnabled(true);
+        _returning = false;
+        _returnRoutine = null;
+    }
+
+    private void TeleportHome()
     {
         _timer = 0f;
         if (_rigidbody != null)
@@ -52,5 +118,11 @@ public class ReturnToHome : MonoBehaviour
             _rigidbody.angularVelocity = Vector3.zero;
         }
         transform.SetPositionAndRotation(_homePosition, _homeRotation);
+    }
+
+    private void SetCollidersEnabled(bool value)
+    {
+        foreach (var collider in _colliders)
+            if (collider != null) collider.enabled = value;
     }
 }

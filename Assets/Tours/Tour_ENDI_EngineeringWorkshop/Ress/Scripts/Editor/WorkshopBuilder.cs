@@ -927,7 +927,7 @@ public static class WorkshopBuilder
         relay.Configure("btn_test");
 
         var toggle = cap.AddComponent<ToggleInteractable>();
-        toggle.Configure(cap.transform, Vector3.zero, new Vector3(-12f, 0f, 0f), false, false, 12f);
+        toggle.Configure(cap.transform, Vector3.zero, new Vector3(-12f, 0f, 0f), false, false, 12f, false);
 
         var label = BuilderPaths.CreateCanvas("ButtonLabel", root.transform, new Vector2(800f, 220f), 0.001f);
         label.transform.localPosition = new Vector3(0f, 0.42f, 0f);

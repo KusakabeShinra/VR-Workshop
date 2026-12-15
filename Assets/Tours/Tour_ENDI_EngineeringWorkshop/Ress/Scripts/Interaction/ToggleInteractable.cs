@@ -12,13 +12,16 @@ public class ToggleInteractable : MonoBehaviour
     [SerializeField] private float _speed = 8f;
     [SerializeField] private bool _startOn;
     [SerializeField] private bool _oneWay;
+    [Tooltip("Если выключено, кнопкой управляет внешний скрипт, а нажатие только подсвечивает её.")]
+    [SerializeField] private bool _selfToggle = true;
 
     public UnityEvent<bool> onChanged = new();
     public bool IsOn { get; private set; }
 
     private XRSimpleInteractable _interactable;
 
-    public void Configure(Transform visual, Vector3 offEuler, Vector3 onEuler, bool startOn, bool oneWay, float speed = 8f)
+    public void Configure(Transform visual, Vector3 offEuler, Vector3 onEuler, bool startOn, bool oneWay,
+        float speed = 8f, bool selfToggle = true)
     {
         _visual = visual;
         _offEuler = offEuler;
@@ -26,6 +29,7 @@ public class ToggleInteractable : MonoBehaviour
         _startOn = startOn;
         _oneWay = oneWay;
         _speed = speed;
+        _selfToggle = selfToggle;
     }
 
     private void Awake()
@@ -40,6 +44,7 @@ public class ToggleInteractable : MonoBehaviour
 
     private void OnSelect(SelectEnterEventArgs _)
     {
+        if (!_selfToggle) return;
         if (_oneWay && IsOn) return;
         Set(!IsOn);
     }

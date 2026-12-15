@@ -94,7 +94,9 @@ public class GameModeController : MonoBehaviour
         if (_uiInput != null)
         {
             _uiInput.enableXRInput = vr;
-            _uiInput.enableMouseInput = true;
+            // После выбора режима мышь в UI обрабатывает только DesktopInteractor
+            // (в режиме ПК), иначе одно нажатие срабатывало бы дважды.
+            _uiInput.enableMouseInput = false;
         }
 
         Cursor.lockState = CursorLockMode.None;

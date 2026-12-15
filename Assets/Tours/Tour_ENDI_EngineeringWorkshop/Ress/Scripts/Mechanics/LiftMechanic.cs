@@ -30,6 +30,7 @@ public class LiftMechanic : MechanicBase
     private HapticImpulsePlayer[] _players = new HapticImpulsePlayer[0];
     private LiftTask _activeTask;
     private RuleTable _activeRules;
+    private ToggleInteractable _testToggle;
     private bool _running;
 
     public LiftTask Task => ActiveTask;
@@ -63,6 +64,7 @@ public class LiftMechanic : MechanicBase
     protected override void OnStageStarted(StageData data)
     {
         _players = FindObjectsByType<HapticImpulsePlayer>(FindObjectsSortMode.None);
+        _testToggle = FindTestToggle();
         _activeTask = null;
         _activeRules = null;
 
@@ -91,6 +93,7 @@ public class LiftMechanic : MechanicBase
         StopAllCoroutines();
         StopMechanisms();
         _running = false;
+        ResetTestButton();
         if (_slots != null)
         {
             foreach (var slot in _slots)
@@ -102,7 +105,9 @@ public class LiftMechanic : MechanicBase
                 home?.Respawn();
             }
         }
-        _load?.ResetPosition();
+        // При переходе между этапами груз плавно возвращается на место,
+        // а не телепортируется, чтобы успешный подъём не обрывался рывком.
+        if (_load != null) _load.ReturnHome(1f);
         Refresh();
     }
 
@@ -207,7 +212,46 @@ public class LiftMechanic : MechanicBase
         };
 
         ActiveRules.TryGet("lift", key, out var rule);
+        SetTestButton(true);
         StartCoroutine(Run(evaluation, rule, setup));
+    }
+
+    private ToggleInteractable FindTestToggle()
+    {
+        foreach (var toggle in FindObjectsByType<ToggleInteractable>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+        {
+            if (toggle == null) continue;
+            var relay = toggle.GetComponent<InteractionRelay>();
+            if (relay != null && relay.ObjectId == _testButtonId) return toggle;
+        }
+        return null;
+    }
+
+    private void SetTestButton(bool on)
+    {
+        if (_testToggle == null) _testToggle = FindTestToggle();
+        if (_testToggle != null) _testToggle.Set(on);
+    }
+
+    private void ResetTestButton() => SetTestButton(false);
+
+    private IEnumerator WaitForLoad()
+    {
+        while (_load != null && _load.IsMoving) yield return null;
+    }
+
+    private static IEnumerator WaitForAssistant(float maxSeconds)
+    {
+        var assistant = FindFirstObjectByType<AssistantController>();
+        float deadline = Time.time + Mathf.Max(1f, maxSeconds);
+
+        // Реплика ставится в очередь в том же кадре, что и исход.
+        yield return null;
+        while (assistant != null && assistant.IsBusy && Time.time < deadline)
+            yield return null;
+
+        yield return new WaitForSeconds(0.3f);
     }
 
     private IEnumerator Run(LiftEvaluation evaluation, Outcome rule, string setup)
@@ -254,6 +298,19 @@ public class LiftMechanic : MechanicBase
                 journalText = $"{setup}: усилие {evaluation.effort:0} Н, путь руки {evaluation.handPath:0.0} м. {rule.journalText}"
             });
         }
+
+        yield return WaitForLoad();
+
+        // Успешный подъём задерживается наверху, пока робот озвучивает итог.
+        if (evaluation.result == LiftResult.Ok)
+            yield return WaitForAssistant(15f);
+        else
+            yield return new WaitForSeconds(0.8f);
+
+        _load.ReturnHome(evaluation.result == LiftResult.Ok ? 1.4f : 0.9f);
+        SetTestButton(false);
+        yield return WaitForLoad();
+
         _running = false;
     }
 }
