@@ -70,7 +70,8 @@
 Подсказки:
 
 - Подсвеченные объекты — цель текущего этапа.
-- Реплики помощника дублируются субтитрами над роботом.
+- Реплики помощника дублируются субтитрами над роботом и озвучиваются: голос идёт одновременно с текстом, а следующая реплика не появляется, пока не закончится записанная озвучка.
+- На фоне постоянно играет тихая приглушённая музыка (Low Pass, громкость 0,16, зациклено).
 - Журнал и схема — на левой стене, индикаторы — над верстаком.
 
 ## 4. Сценарий
@@ -100,14 +101,24 @@ Assets/
   Tours/Tour_ENDI_EngineeringWorkshop/Ress/
     Art/
       Fonts/        FA_UI, FA_Title (TMP + исходные TTF с кириллицей)
+      Models/Assistant/
+                    SM_AssistantRobot.fbx (модель робота с анимациями),
+                    AC_AssistantRobot.controller (зацикленный idle)
+      Textures/Assistant/
+                    T_AssistantRobot_BaseColor/Normal/Metallic/Roughness,
+                    T_AssistantRobot_MetallicSmoothness
     Materials Library/
       M_*           Wood, Metal, Accent, Danger, Button, Highlight, а также
                     текстурированные M_Wood_Textured, M_Crate, M_Gear, M_Lever,
-                    M_Rope, M_Ceiling
+                    M_Rope, M_Ceiling, M_AssistantRobot
     External Assets/
       Workshop1/    workshop.fbx, lever.fbx, woodbox.fbx, manipulator.fbx,
                     Real Rope.fbx, их текстуры и OriginalSampleScene.unity
-    Audio/          пусто: аудиофайлы не приложены (структура Music/SFX/Voices сохранена)
+    Audio/
+      Voices/       AV_Robot_Full.mp3 (полная запись) и нарезанные реплики
+                    AV_S01_L01.wav … AV_S06_END.wav
+      Music/        AV_Music_Workshop.mp3 — тихий зацикленный фон
+      SFX/          эффекты исходов
     Data/
       Lines/        Lines_09 — все реплики помощника
       Stages/       Stage_S01…S06
@@ -126,6 +137,7 @@ Assets/
     Scripts/
       Core/         StageManager, StageData, StageFlow, ScenarioControls, LineLibrary
       Assistant/    AssistantController, Billboard
+      Audio/        BackgroundMusic (тихий зацикленный фон с Low Pass)
       Highlight/    HighlightRegistry, HighlightTarget
       Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay,
                     SlidingDrawer, ReturnToHome, ToggleInteractable, Haptics
@@ -134,7 +146,8 @@ Assets/
       Player/       GameModeController, DesktopPlayerController, DesktopInteractor
       UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen, …
       Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
-                    ImportedAssetInspector, ImportedPreview, ScenePreview, StageManagerEditor
+                    AssistantAssets, ImportedAssetInspector, ImportedPreview, ScenePreview,
+                    StageManagerEditor
   Samples/XR Interaction Toolkit/3.7.0/
 ```
 
@@ -143,7 +156,8 @@ Assets/
 Корневые объекты сцены: `Workshop` (импортированная модель `WorkshopEnvironment`,
 верстак и интерактивные объекты), `LevelLighting` (направленный свет, четыре
 точечных светильника и `Global Volume`), `Devices` (XR Origin и симулятор),
-`Systems` (менеджеры и механики), `Screens` (экраны и эффекты). Неподвижная
+`Systems` (менеджеры и механики), `Screens` (экраны и эффекты),
+`BackgroundMusic` (тихий зацикленный фоновый трек). Неподвижная
 геометрия мастерской помечена Static; встроенный свет импортированной модели
 удалён, всё освещение вынесено в `LevelLighting`.
 
@@ -193,7 +207,15 @@ Assets/
 
 Чтобы изменить баланс, правьте `k` у деталей и лимиты в `Task_*`; код менять не нужно.
 
-### 7.1. Как добавить или изменить вопрос
+### 7.1. Робот, озвучка и фоновый трек
+
+- **Модель робота** — `Art/Models/Assistant/SM_AssistantRobot.fbx` (модель и текстуры из `stylized-robot-low-poly-game-ready`). Материал `M_AssistantRobot` использует BaseColor, Normal и собранную из Metallic + Roughness карту MetallicSmoothness.
+- **Анимация** — клип `Armature|idol` зациклен (`loopTime` + `loopPose`) через контроллер `AC_AssistantRobot.controller`; `Animator` стоит на модели внутри префаба `Assistant`.
+- **Озвучка** — полная запись `Audio/Voices/AV_Robot_Full.mp3` нарезается в `AV_<ID>.wav` (по одному клипу на реплику) скриптом `AssistantAssets.PrepareVoiceClips()`. Границы реплик заданы в `AssistantAssets.VoiceSpecs`; при замене записи удалите сгенерированные `AV_S*.wav` и `Library/AssistantVoiceSegments.txt`, затем пересоберите проект (`Tools/VR Workshop/Build All`). `ProjectDataBuilder` подставляет клипы в `Lines_09.asset`.
+- **Синхронизация** — `AssistantController` показывает текст и запускает клип одновременно, затем ждёт окончания клипа (и паузы `pauseAfter`), и только после этого появляется следующая реплика.
+- **Фон** — объект `BackgroundMusic` в сцене: `AudioSource` с `AV_Music_Workshop.mp3` (loop, 2D, громкость 0.16) и `AudioLowPassFilter` (срез 1000 Гц). `BackgroundMusic` плавно поднимает громкость за 1.5 с и играет постоянно, не прерываясь при переходах этапов и рестарте.
+
+### 7.2. Как добавить или изменить вопрос
 
 1. Откройте `Data/Questions/Questions_09.asset` в инспекторе (или двойным щелчком).
 2. В списке `_questions` нажмите `+` и заполните:
@@ -242,6 +264,10 @@ Unity.exe -batchmode -nographics -quit `
   -logFile validate.log
 ```
 
+Валидатор, помимо ссылок, UI и механик, проверяет Animator робота с зацикленным клипом,
+наличие озвучки у всех 26 реплик, а также фоновую музыку (loop, громкость не выше 0,25,
+Low Pass не выше 1500 Гц).
+
 Контрольные кадры (запускать без `-nographics`, иначе RenderTexture не создаётся):
 
 ```powershell
@@ -255,9 +281,10 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 `ScenePreview.Capture` сохраняет общий вид сцены и крупный план верстака
 (дополнительно в Temp пишутся виды левой и правой стены, рычагов и крана),
 `ScenePreview.CaptureUi` — экран вопроса с реальными текстами на расстоянии 1,5 м.
-Последняя проверка build24 + validate24: 4 сцены, 0 ошибок и 0 предупреждений,
-276 статических объектов. Контрольные кадры сняты без красного тонирования
-(в `CaptureUi` включён только Canvas вопроса). Копии кадров лежат в репозитории.
+Последняя проверка build45 + validate45: 4 сцены, 0 ошибок и 0 предупреждений,
+в каждой сцене 304 коллайдера (275 из них `MeshCollider`). Контрольные кадры сняты без
+красного тонирования (в `CaptureUi` включён только Canvas вопроса). Копии кадров лежат
+в репозитории.
 
 ![Общий вид мастерской](Docs/preview.png)
 
@@ -265,13 +292,15 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 
 ![Экран вопроса](Docs/preview_ui.png)
 
+![Робот-помощник в мастерской](Docs/preview_robot.png)
+
 ## 9. Соответствие приёмке этапов 2–5
 
 ### Этап 2 — каркас
 - [x] `LineLibrary`, `StageData`, `StageManager`, `AssistantController`, `Billboard`,
       `HighlightRegistry`, `HighlightTarget`, `StageManagerEditor`.
 - [x] Данные `Lines_09`, `Stage_S01…S06`.
-- [x] Префаб помощника с субтитрами.
+- [x] Префаб помощника: модель робота `SM_AssistantRobot` с зацикленной анимацией `idle`, субтитры и озвучка реплик.
 - [x] Подсветка по ID и снятие при выходе из этапа.
 - [x] Свет в корневом `LevelLighting`, неподвижная геометрия помечена Static.
 - [x] Сценарий проходится по кнопке, этапы переключает только `StageManager`.
@@ -291,7 +320,7 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 - [x] `MechanismPart`, `LiftTask`, `MechanismData`, `PartHolder`, `LoadMover`, `LiftMechanic`.
 - [x] Правила `Rules_S02`, `Rules_S03`, `Rules_Lift`, `Rules_S06`.
 - [x] Индикаторы усилия/пути/скорости, груз, платформа, эффекты успеха/ошибки.
-- [x] Вибрация на исход; звуковые файлы не приложены (см. ограничения).
+- [x] Вибрация на исход; реплики озвучены, фоновая музыка играет постоянно (см. раздел 7.1).
 
 ### Этап 5 — интерфейс
 - [x] Один `EventSystem` с `XRUIInputModule`, `TrackedDeviceGraphicRaycaster` на всех Canvas.
@@ -307,6 +336,15 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 - [x] Кнопки нажимаются лучом (`Enable UI Interaction` включён на обоих лучах).
 - [x] Кириллический TMP-шрифт `FA_UI` / `FA_Title`.
 - [x] Журнал, три индикатора, схема принципа, вопрос-гипотеза, итоговый экран.
+
+### Доработки: робот, озвучка, музыка
+- [x] Модель помощника заменена на `SM_AssistantRobot.fbx` из `stylized-robot-low-poly-game-ready`;
+      применены текстуры BaseColor / Normal / Metallic / Roughness, материал `M_AssistantRobot`.
+- [x] Встроенная анимация `Armature|idol` зациклена через `AC_AssistantRobot.controller`.
+- [x] 26 реплик озвучены: клипы `AV_<ID>.wav` назначены в `Lines_09`, текст и голос идут
+      одновременно, следующая реплика ждёт окончания озвучки.
+- [x] Фоновая композиция `AV_Music_Workshop.mp3` играет по кругу, тихо (0,16) и приглушённо
+      (`AudioLowPassFilter`, 1000 Гц).
 
 ## 10. Отладочные инструменты
 
@@ -327,7 +365,8 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 
 ## 12. Известные ограничения
 
-- Аудиофайлы реплик не приложены: поля `audio` пустые, работают субтитры и паузы.
+- Звуковые эффекты `SFX_*` не приложены (папка `Audio/SFX` пуста); реплики робота и фоновая
+  музыка озвучены (см. раздел 7.1).
 - Детали собраны из примитивов и импортированных моделей: `item_load` использует
   `woodbox.fbx`, рычаги — `lever.fbx`, окружение — `workshop.fbx`, кран —
   `manipulator.fbx`, бухта каната — `Real Rope.fbx`. Логика не зависит от визуала,

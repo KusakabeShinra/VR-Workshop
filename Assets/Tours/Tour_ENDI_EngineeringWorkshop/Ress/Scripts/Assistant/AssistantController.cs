@@ -81,8 +81,10 @@ public class AssistantController : MonoBehaviour
             LineStarted?.Invoke(id);
 
             float duration;
-            if (line.audio != null && _audioSource != null)
+            bool hasVoice = line.audio != null && _audioSource != null;
+            if (hasVoice)
             {
+                _audioSource.loop = false;
                 _audioSource.clip = line.audio;
                 _audioSource.Play();
                 duration = line.audio.length;
@@ -92,7 +94,18 @@ public class AssistantController : MonoBehaviour
                 duration = Mathf.Max(_minLineDuration, line.text.Length / Mathf.Max(1f, _charsPerSecond));
             }
 
+            // Текст и озвучка идут одновременно; следующая реплика не появится,
+            // пока не закончится записанный голос.
             yield return new WaitForSeconds(duration);
+            if (hasVoice)
+            {
+                float guard = 0f;
+                while (_audioSource.isPlaying && guard < 0.5f)
+                {
+                    guard += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+            }
             IsSpeaking = false;
             LineFinished?.Invoke(id);
 

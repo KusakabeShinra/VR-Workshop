@@ -86,7 +86,10 @@ public static class BuilderPaths
         EnsureFolder(UIPrefabs);
         EnsureFolder(Scenes);
         EnsureFolder(Art + "/Models");
+        EnsureFolder(Art + "/Models/Assistant");
         EnsureFolder(Art + "/Textures");
+        EnsureFolder(Art + "/Textures/Assistant");
+        EnsureFolder(Scripts + "/Audio");
         EnsureFolder(Materials);
         EnsureFolder(ExternalAssets);
         EnsureFolder(Fonts);

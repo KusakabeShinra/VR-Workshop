@@ -50,6 +50,7 @@ public static class WorkshopBuilder
         public Material Gear;
         public Material Rope;
         public Material Ceiling;
+        public Material AssistantRobot;
     }
 
     private sealed class ScreenRefs
@@ -73,6 +74,7 @@ public static class WorkshopBuilder
         {
             BuilderPaths.EnsureAllFolders();
             BuilderPaths.EnsureFonts();
+            AssistantAssets.PrepareAll();
             ProjectDataBuilder.Build();
 
             _itemsLayer = EnsureLayer("Items");
@@ -125,66 +127,141 @@ public static class WorkshopBuilder
         return 0;
     }
 
-    private static Materials CreateMaterials() => new()
+    private static Materials CreateMaterials()
     {
-        Wood = BuilderPaths.GetOrCreateMaterial("M_Wood", new Color(0.48f, 0.30f, 0.15f), 0f, 0.3f),
-        Metal = BuilderPaths.GetOrCreateMaterial("M_Metal", new Color(0.56f, 0.59f, 0.62f), 0.8f, 0.55f),
-        Dark = BuilderPaths.GetOrCreateMaterial("M_Dark", new Color(0.07f, 0.08f, 0.09f), 0.2f, 0.3f),
-        Accent = BuilderPaths.GetOrCreateMaterial("M_Accent", new Color(0.95f, 0.48f, 0.08f), 0.2f, 0.4f,
-            new Color(0.9f, 0.35f, 0.03f)),
-        Danger = BuilderPaths.GetOrCreateMaterial("M_Danger", new Color(0.8f, 0.12f, 0.10f), 0.1f, 0.35f,
-            new Color(0.8f, 0.05f, 0.03f)),
-        Success = BuilderPaths.GetOrCreateMaterial("M_Success", new Color(0.10f, 0.65f, 0.28f), 0.1f, 0.35f,
-            new Color(0.05f, 0.8f, 0.25f)),
-        Screen = BuilderPaths.GetOrCreateMaterial("M_Screen", new Color(0.015f, 0.035f, 0.055f), 0.2f, 0.4f,
-            new Color(0.01f, 0.08f, 0.12f)),
-        Button = BuilderPaths.GetOrCreateMaterial("M_Button", new Color(0.9f, 0.28f, 0.08f), 0.1f, 0.4f,
-            new Color(0.7f, 0.12f, 0.02f)),
-        Highlight = BuilderPaths.GetOrCreateMaterial("M_Highlight", new Color(0.1f, 0.75f, 1f), 0.1f, 0.5f,
-            new Color(0.15f, 1.2f, 1.8f)),
-        Slot1 = BuilderPaths.GetOrCreateMaterial("M_Slot1", new Color(0.85f, 0.42f, 0.08f), 0.3f, 0.4f,
-            new Color(0.8f, 0.3f, 0.02f)),
-        Slot2 = BuilderPaths.GetOrCreateMaterial("M_Slot2", new Color(0.10f, 0.55f, 0.75f), 0.3f, 0.4f,
-            new Color(0.03f, 0.5f, 0.8f)),
-        Slot3 = BuilderPaths.GetOrCreateMaterial("M_Slot3", new Color(0.20f, 0.65f, 0.30f), 0.3f, 0.4f,
-            new Color(0.05f, 0.65f, 0.25f)),
-        WoodTexture = BuilderPaths.GetOrCreateTexturedMaterial("M_Wood_Textured",
-            BuilderPaths.ImportedWorkshop + "/Workshop/textures/TexturesCom_WoodFine0012_seamless_S.jpg",
-            Color.white, 0f, 0.3f, 2f),
-        Crate = BuilderPaths.GetOrCreateTexturedMaterial("M_Crate",
-            BuilderPaths.ImportedWorkshop + "/WoodBox/texures/Material.001_baseColor.jpeg",
-            new Color(0.55f, 0.38f, 0.24f), 0.05f, 0.35f),
-        Lever = BuilderPaths.GetOrCreateTexturedMaterial("M_Lever",
-            BuilderPaths.ImportedWorkshop + "/Lever/aiStandardSurface1_baseColor.png",
-            Color.white, 0.25f, 0.4f),
-        Gear = BuilderPaths.GetOrCreateTexturedMaterial("M_Gear",
-            BuilderPaths.ImportedWorkshop + "/Workshop/textures/MetalBar_1001_BaseColor.png",
-            new Color(0.62f, 0.65f, 0.7f), 0.7f, 0.55f),
-        Rope = BuilderPaths.GetOrCreateTexturedMaterial("M_Rope",
-            BuilderPaths.ImportedWorkshop + "/Workshop/Rope/Rope_Rope_2_BaseColor.png",
-            Color.white, 0f, 0.2f, 3f),
-        Ceiling = BuilderPaths.GetOrCreateTexturedMaterial("M_Ceiling",
-            BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_BaseColor.png",
-            new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f)
-    };
+        var materials = new Materials
+        {
+            Wood = BuilderPaths.GetOrCreateMaterial("M_Wood", new Color(0.48f, 0.30f, 0.15f), 0f, 0.3f),
+            Metal = BuilderPaths.GetOrCreateMaterial("M_Metal", new Color(0.56f, 0.59f, 0.62f), 0.8f, 0.55f),
+            Dark = BuilderPaths.GetOrCreateMaterial("M_Dark", new Color(0.07f, 0.08f, 0.09f), 0.2f, 0.3f),
+            Accent = BuilderPaths.GetOrCreateMaterial("M_Accent", new Color(0.95f, 0.48f, 0.08f), 0.2f, 0.4f,
+                new Color(0.9f, 0.35f, 0.03f)),
+            Danger = BuilderPaths.GetOrCreateMaterial("M_Danger", new Color(0.8f, 0.12f, 0.10f), 0.1f, 0.35f,
+                new Color(0.8f, 0.05f, 0.03f)),
+            Success = BuilderPaths.GetOrCreateMaterial("M_Success", new Color(0.10f, 0.65f, 0.28f), 0.1f, 0.35f,
+                new Color(0.05f, 0.8f, 0.25f)),
+            Screen = BuilderPaths.GetOrCreateMaterial("M_Screen", new Color(0.015f, 0.035f, 0.055f), 0.2f, 0.4f,
+                new Color(0.01f, 0.08f, 0.12f)),
+            Button = BuilderPaths.GetOrCreateMaterial("M_Button", new Color(0.9f, 0.28f, 0.08f), 0.1f, 0.4f,
+                new Color(0.7f, 0.12f, 0.02f)),
+            Highlight = BuilderPaths.GetOrCreateMaterial("M_Highlight", new Color(0.1f, 0.75f, 1f), 0.1f, 0.5f,
+                new Color(0.15f, 1.2f, 1.8f)),
+            Slot1 = BuilderPaths.GetOrCreateMaterial("M_Slot1", new Color(0.85f, 0.42f, 0.08f), 0.3f, 0.4f,
+                new Color(0.8f, 0.3f, 0.02f)),
+            Slot2 = BuilderPaths.GetOrCreateMaterial("M_Slot2", new Color(0.10f, 0.55f, 0.75f), 0.3f, 0.4f,
+                new Color(0.03f, 0.5f, 0.8f)),
+            Slot3 = BuilderPaths.GetOrCreateMaterial("M_Slot3", new Color(0.20f, 0.65f, 0.30f), 0.3f, 0.4f,
+                new Color(0.05f, 0.65f, 0.25f)),
+            WoodTexture = BuilderPaths.GetOrCreateTexturedMaterial("M_Wood_Textured",
+                BuilderPaths.ImportedWorkshop + "/Workshop/textures/TexturesCom_WoodFine0012_seamless_S.jpg",
+                Color.white, 0f, 0.3f, 2f),
+            Crate = BuilderPaths.GetOrCreateTexturedMaterial("M_Crate",
+                BuilderPaths.ImportedWorkshop + "/WoodBox/texures/Material.001_baseColor.jpeg",
+                new Color(0.55f, 0.38f, 0.24f), 0.05f, 0.35f),
+            Lever = BuilderPaths.GetOrCreateTexturedMaterial("M_Lever",
+                BuilderPaths.ImportedWorkshop + "/Lever/aiStandardSurface1_baseColor.png",
+                Color.white, 0.25f, 0.4f),
+            Gear = BuilderPaths.GetOrCreateTexturedMaterial("M_Gear",
+                BuilderPaths.ImportedWorkshop + "/Workshop/textures/MetalBar_1001_BaseColor.png",
+                new Color(0.62f, 0.65f, 0.7f), 0.7f, 0.55f),
+            Rope = BuilderPaths.GetOrCreateTexturedMaterial("M_Rope",
+                BuilderPaths.ImportedWorkshop + "/Workshop/Rope/Rope_Rope_2_BaseColor.png",
+                Color.white, 0f, 0.2f, 3f),
+            Ceiling = BuilderPaths.GetOrCreateTexturedMaterial("M_Ceiling",
+                BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_BaseColor.png",
+                new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f),
+            AssistantRobot = BuilderPaths.GetOrCreateTexturedMaterial("M_AssistantRobot",
+                AssistantAssets.BaseColorPath, Color.white, 1f, 1f)
+        };
+        ConfigureAssistantRobotMaterial(materials.AssistantRobot);
+        return materials;
+    }
+
+    private static void ConfigureAssistantRobotMaterial(Material material)
+    {
+        if (material == null) return;
+        var baseColor = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.BaseColorPath);
+        var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.NormalPath);
+        var metallicSmoothness = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.MetallicSmoothnessPath);
+
+        if (material.HasProperty("_BaseMap") && baseColor != null) material.SetTexture("_BaseMap", baseColor);
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+
+        if (material.HasProperty("_BumpMap") && normal != null)
+        {
+            material.SetTexture("_BumpMap", normal);
+            material.SetFloat("_BumpScale", 1f);
+            material.EnableKeyword("_NORMALMAP");
+        }
+
+        if (material.HasProperty("_MetallicGlossMap") && metallicSmoothness != null)
+        {
+            material.SetTexture("_MetallicGlossMap", metallicSmoothness);
+            material.SetFloat("_Metallic", 1f);
+            material.SetFloat("_Smoothness", 1f);
+            material.SetFloat("_GlossMapScale", 1f);
+            material.SetFloat("_WorkflowMode", 0f);
+            material.EnableKeyword("_METALLICSPECGLOSSMAP");
+        }
+
+        EditorUtility.SetDirty(material);
+    }
 
     private static GameObject BuildAssistantPrefab()
     {
         var root = new GameObject("Assistant");
         var audio = root.AddComponent<AudioSource>();
         audio.playOnAwake = false;
-        audio.spatialBlend = 0.6f;
+        audio.loop = false;
+        audio.spatialBlend = 0.35f;
+        audio.volume = 1f;
+        audio.dopplerLevel = 0f;
+        audio.rolloffMode = AudioRolloffMode.Linear;
+        audio.minDistance = 2f;
+        audio.maxDistance = 20f;
 
-        BuilderPaths.Cylinder("Base", root.transform, new Vector3(0f, 0.16f, 0f), new Vector3(0.38f, 0.16f, 0.38f), _materials.Dark);
-        BuilderPaths.Cylinder("Body", root.transform, new Vector3(0f, 0.92f, 0f), new Vector3(0.32f, 0.5f, 0.32f), _materials.Metal);
-        BuilderPaths.Sphere("Head", root.transform, new Vector3(0f, 1.58f, 0f), new Vector3(0.46f, 0.46f, 0.46f), _materials.Metal);
-        BuilderPaths.Sphere("EyeL", root.transform, new Vector3(-0.12f, 1.63f, -0.39f), new Vector3(0.07f, 0.07f, 0.07f), _materials.Accent);
-        BuilderPaths.Sphere("EyeR", root.transform, new Vector3(0.12f, 1.63f, -0.39f), new Vector3(0.07f, 0.07f, 0.07f), _materials.Accent);
-        BuilderPaths.Cylinder("Antenna", root.transform, new Vector3(0f, 1.92f, 0f), new Vector3(0.03f, 0.18f, 0.03f), _materials.Dark);
-        BuilderPaths.Sphere("AntennaTip", root.transform, new Vector3(0f, 2.11f, 0f), new Vector3(0.09f, 0.09f, 0.09f), _materials.Accent);
+        float subtitleHeight = 2.2f;
+        var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(AssistantAssets.ModelPath);
+        if (modelAsset != null)
+        {
+            var model = Object.Instantiate(modelAsset, root.transform);
+            model.name = "SM_AssistantRobot";
+            model.transform.localPosition = Vector3.zero;
+            // Модель смотрит вдоль локальной +X; разворачиваем лицом по forward помощника.
+            model.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            model.transform.localScale = Vector3.one;
+
+            RemoveImportedLightsAndCameras(model);
+            foreach (var collider in model.GetComponentsInChildren<Collider>(true))
+                Object.DestroyImmediate(collider);
+
+            var bounds = GetImportedBounds(model);
+            float scale = AssistantAssets.RobotHeight / Mathf.Max(0.01f, bounds.size.y);
+            model.transform.localScale = Vector3.one * scale;
+
+            bounds = GetImportedBounds(model);
+            model.transform.localPosition += new Vector3(-bounds.center.x, -bounds.min.y, -bounds.center.z);
+
+            var animator = model.GetComponent<Animator>();
+            if (animator == null) animator = model.AddComponent<Animator>();
+            var avatar = AssetDatabase.LoadAllAssetsAtPath(AssistantAssets.ModelPath)
+                .OfType<Avatar>().FirstOrDefault();
+            if (avatar != null) animator.avatar = avatar;
+            animator.runtimeAnimatorController = AssistantAssets.EnsureIdleController();
+            animator.applyRootMotion = false;
+            animator.updateMode = AnimatorUpdateMode.Normal;
+            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+            ApplyMaterial(model, _materials.AssistantRobot);
+            subtitleHeight = AssistantAssets.RobotHeight + 0.25f;
+        }
+        else
+        {
+            Debug.LogError($"[WorkshopBuilder] Не найдена модель робота: {AssistantAssets.ModelPath}");
+        }
 
         var canvas = BuilderPaths.CreateCanvas("Canvas_Subtitles", root.transform, new Vector2(2400f, 420f), 0.001f);
-        canvas.transform.localPosition = new Vector3(0f, 2.1f, 0f);
+        canvas.transform.localPosition = new Vector3(0f, subtitleHeight, 0f);
         canvas.gameObject.AddComponent<Billboard>();
 
         BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(2400f, 420f), Vector2.zero,
@@ -437,6 +514,7 @@ public static class WorkshopBuilder
         CreatePartSpawns(roomRoot, partPrefabs);
         CreateLoadStation(roomRoot, loadPrefab, out LoadMover loadMover);
         var assistant = CreateAssistant(assistantPrefab);
+        CreateBackgroundMusic();
 
         var devices = new GameObject("Devices").transform;
         XrRigRefs rig = CreateXrRig(devices);
@@ -1016,6 +1094,34 @@ public static class WorkshopBuilder
         return instance.GetComponent<AssistantController>();
     }
 
+    private static void CreateBackgroundMusic()
+    {
+        var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(AssistantAssets.MusicPath);
+        if (clip == null)
+        {
+            Debug.LogError($"[WorkshopBuilder] Не найдена фоновая музыка: {AssistantAssets.MusicPath}");
+            return;
+        }
+
+        var go = new GameObject("BackgroundMusic");
+        var source = go.AddComponent<AudioSource>();
+        source.clip = clip;
+        source.loop = true;
+        source.playOnAwake = false;
+        source.spatialBlend = 0f;
+        source.volume = 0.16f;
+        source.priority = 64;
+        source.dopplerLevel = 0f;
+        source.reverbZoneMix = 0f;
+
+        var lowPass = go.AddComponent<AudioLowPassFilter>();
+        lowPass.cutoffFrequency = 1000f;
+        lowPass.lowpassResonanceQ = 1f;
+
+        var music = go.AddComponent<BackgroundMusic>();
+        music.Configure(source, 0.16f, 1.5f);
+    }
+
     private static XrRigRefs CreateXrRig(Transform devices)
     {
         var refs = new XrRigRefs();
@@ -1471,7 +1577,8 @@ public static class WorkshopBuilder
         if (instance == null || material == null) return;
         foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true))
         {
-            var materials = new Material[renderer.sharedMaterials.Length];
+            int count = Mathf.Max(1, renderer.sharedMaterials.Length);
+            var materials = new Material[count];
             for (int i = 0; i < materials.Length; i++) materials[i] = material;
             renderer.sharedMaterials = materials;
         }

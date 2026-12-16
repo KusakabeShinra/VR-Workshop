@@ -94,6 +94,8 @@ public static class ProjectDataBuilder
     {
         id = id,
         text = text,
+        audio = AssetDatabase.LoadAssetAtPath<AudioClip>(
+            BuilderPaths.Ress + "/Audio/Voices/AV_" + id + ".wav"),
         pauseAfter = 0.35f
     };
 

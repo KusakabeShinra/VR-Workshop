@@ -71,6 +71,7 @@ public static class ProjectValidator
         ValidateEnvironment(roots, all);
         ValidateGameModes(roots);
         ValidateMotionAndCollisions(roots, all);
+        ValidateAudioAndAssistant(roots);
 
         foreach (var warning in Warnings) Debug.LogWarning("[Validate] " + warning);
         foreach (var error in Errors) Debug.LogError("[Validate] " + error);
@@ -159,6 +160,83 @@ public static class ProjectValidator
             Errors.Add("AssistantController: не назначен текст субтитров");
         if (assistantSerialized.FindProperty("_audioSource").objectReferenceValue == null)
             Errors.Add("AssistantController: не назначен AudioSource");
+    }
+
+    private static void ValidateAudioAndAssistant(GameObject[] roots)
+    {
+        var assistant = FindOne<AssistantController>(roots, "AssistantController");
+        if (assistant != null)
+        {
+            var animator = assistant.GetComponentInChildren<Animator>(true);
+            if (animator == null)
+            {
+                Errors.Add("Assistant: нет модели робота с Animator");
+            }
+            else
+            {
+                if (animator.runtimeAnimatorController == null)
+                {
+                    Errors.Add("Assistant: у Animator не назначен контроллер анимации idle");
+                }
+                else
+                {
+                    var idleClip = animator.runtimeAnimatorController.animationClips.FirstOrDefault();
+                    if (idleClip == null)
+                        Errors.Add("Assistant: контроллер анимации без клипа idle");
+                    else if (!AnimationUtility.GetAnimationClipSettings(idleClip).loopTime)
+                        Errors.Add("Assistant: анимация idle не зациклена (loopTime = false)");
+                }
+                var renderers = animator.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0)
+                    Errors.Add("Assistant: модель робота без Renderer");
+                bool hasTexturedMaterial = renderers.Any(r =>
+                    r.sharedMaterial != null &&
+                    r.sharedMaterial.HasProperty("_BaseMap") &&
+                    r.sharedMaterial.GetTexture("_BaseMap") != null);
+                if (!hasTexturedMaterial)
+                    Errors.Add("Assistant: у модели робота не назначена основная текстура");
+            }
+        }
+
+        var library = AssetDatabase.LoadAssetAtPath<LineLibrary>(
+            BuilderPaths.Data + "/Lines/Lines_09.asset");
+        if (library != null)
+        {
+            foreach (var line in library.All)
+            {
+                if (line == null) continue;
+                if (line.audio == null)
+                    Errors.Add($"Реплика '{line.id}': не назначена озвучка");
+                else if (line.audio.length < 0.2f)
+                    Errors.Add($"Реплика '{line.id}': слишком короткая озвучка ({line.audio.length:0.00} с)");
+            }
+        }
+
+        var music = Object.FindObjectsByType<BackgroundMusic>(FindObjectsInactive.Include,
+            FindObjectsSortMode.None).FirstOrDefault();
+        if (music == null)
+        {
+            Errors.Add("Нет объекта фоновой музыки BackgroundMusic");
+            return;
+        }
+
+        var source = music.Source != null ? music.Source : music.GetComponent<AudioSource>();
+        if (source == null || source.clip == null)
+        {
+            Errors.Add("Фоновая музыка: не назначен AudioClip");
+        }
+        else
+        {
+            if (!source.loop) Errors.Add("Фоновая музыка: не включено зацикливание");
+            if (source.volume > 0.25f)
+                Errors.Add($"Фоновая музыка: громкость {source.volume:0.00} больше 0,25");
+        }
+
+        var lowPass = music.GetComponent<AudioLowPassFilter>();
+        if (lowPass == null)
+            Errors.Add("Фоновая музыка: нет AudioLowPassFilter (приглушения)");
+        else if (lowPass.cutoffFrequency > 1500f)
+            Errors.Add($"Фоновая музыка: срез {lowPass.cutoffFrequency:0} Гц выше 1500 Гц");
     }
 
     private static void ValidateLogic()
