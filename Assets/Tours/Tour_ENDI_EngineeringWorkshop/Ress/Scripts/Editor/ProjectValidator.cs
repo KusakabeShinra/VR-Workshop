@@ -795,6 +795,15 @@ public static class ProjectValidator
         foreach (var problem in XrProjectSetup.GetProblems())
             Errors.Add(problem);
 
+        // D3D12 в редакторе/сборке под Windows давал падение «Device removed» при исчерпании
+        // Non-Local memory в Play Mode; проект зафиксирован на Direct3D 11.
+        var windowsTarget = BuildTarget.StandaloneWindows64;
+        var graphicsApis = PlayerSettings.GetGraphicsAPIs(windowsTarget);
+        if (PlayerSettings.GetUseDefaultGraphicsAPIs(windowsTarget) ||
+            graphicsApis.Length != 1 ||
+            graphicsApis[0] != UnityEngine.Rendering.GraphicsDeviceType.Direct3D11)
+            Errors.Add("Графика Windows: должен быть явно задан только Direct3D 11 (без D3D12 — иначе Play Mode падает с D3D12 Device removed)");
+
         int itemsLayer = LayerMask.NameToLayer("Items");
         if (itemsLayer < 0)
         {

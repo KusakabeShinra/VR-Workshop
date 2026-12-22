@@ -178,7 +178,8 @@ public class ReturnToHome : MonoBehaviour
     private void TeleportHome()
     {
         _timer = 0f;
-        if (_rigidbody != null)
+        // У деталей и груза Rigidbody кинематическое: задавать скорость кинематическому телу нельзя.
+        if (_rigidbody != null && !_rigidbody.isKinematic)
         {
             _rigidbody.linearVelocity = Vector3.zero;
             _rigidbody.angularVelocity = Vector3.zero;

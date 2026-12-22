@@ -70,7 +70,10 @@ OpenXR и реальные контроллеры.
   (настраивается `XrProjectSetup.Apply()`, он вызывается из `BuildAll`)
 - Input System, uGUI, TextMeshPro
 - Video (`com.unity.modules.video`) — показ обучающего ролика через `VideoPlayer` в `RenderTexture`
-- Render pipeline: **URP**
+- Render pipeline: **URP**; для Windows Standalone (и редактора) явно задан только **Direct3D 11**
+  (Player Settings → Graphics APIs, `ProjectSettings/ProjectSettings.asset`). Direct3D 12 в Play Mode
+  на этой конфигурации давал падение `d3d12: Device removed` при исчерпании Non-Local memory
+  (см. раздел 8); валидатор проверяет, что настройка не сброшена
 
 Сэмплы XRI лежат в `Assets/Samples/XR Interaction Toolkit/3.7.0`:
 `Starter Assets` (XR Origin) и `XR Device Simulator`.
@@ -357,8 +360,21 @@ Unity.exe -batchmode -nographics -quit `
   а поле ненулевое и умеренное; у каждого `FilteredSocket` назначено скрытое поле-окантовка
   с `PlacementField`, рамкой и подписью без `GraphicRaycaster`; в сцене есть
   `PlacementFieldController` (3 гнезда и камера) и разметка `LoadField` с подписью;
+- графика Windows: для `StandaloneWindows64` выключен автоматический выбор API и задан только
+  `Direct3D11` (без D3D12);
 - озвучка: длительность каждого клипа совпадает с `VoiceSpecs` (в пределах 0,02 с), то есть клипы
   пересобраны после правки границ.
+
+Исправление падения в Play Mode после ответа на гипотезу (на S05, этап «Сборка подъёмного механизма»):
+по логам `Crash_2026-12-22_...` падение происходило в D3D12 — `d3d12: failed to Close a command list
+(8007000e)`, `Device removed reason (887a0001)` и `GfxDevice was not out of Non-Local memory`
+(`CurrentUsage` почти равен `Budget` 16 ГБ) — отказ графического устройства D3D12, а не ошибка
+сценария. Проект переведён на **Direct3D 11** (редактор стартует с `Version: Direct3D 11.0`), этот
+путь D3D12 больше не используется; заодно убраны предупреждения `Setting linear/angular velocity of a
+kinematic body` в `ReturnToHome` и `LoadMover`. Проверено: 4 сцены, 0 ошибок и 0 предупреждений;
+стресс-прогоны Play Mode с активным Game view (движение камеры, лучи контроллеров, клики по UI,
+подсветка, реплики/эффекты, переходы этапов, сборка и испытания в S05) держат GPU-память стабильно
+(≈0,3 ГБ).
 
 Контрольные кадры (запускать без `-nographics`, иначе RenderTexture не создаётся):
 

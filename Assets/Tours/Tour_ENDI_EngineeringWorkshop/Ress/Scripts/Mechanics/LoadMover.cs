@@ -41,7 +41,7 @@ public class LoadMover : MonoBehaviour
         {
             _load.position = _start;
             var body = _load.GetComponent<Rigidbody>();
-            if (body != null)
+            if (body != null && !body.isKinematic)
             {
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
@@ -121,7 +121,7 @@ public class LoadMover : MonoBehaviour
         {
             _load.position = _start;
             var body = _load.GetComponent<Rigidbody>();
-            if (body != null)
+            if (body != null && !body.isKinematic)
             {
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
