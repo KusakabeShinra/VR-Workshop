@@ -6,6 +6,8 @@ using UnityEngine.XR.Interaction.Toolkit.Interactors;
 public class FilteredSocket : XRSocketInteractor
 {
     [SerializeField] private string[] _allowedObjectIds = Array.Empty<string>();
+    [Tooltip("Поле-окантовка места установки: показывается при удержании Grip для подходящего механизма.")]
+    [SerializeField] private GameObject _placementField;
 
     private float _pickupBlockedUntil;
 
@@ -14,6 +16,17 @@ public class FilteredSocket : XRSocketInteractor
         var relay = (interactable as Component)?.GetComponentInParent<InteractionRelay>();
         if (relay == null) return false;
         return _allowedObjectIds.Length == 0 || Array.IndexOf(_allowedObjectIds, relay.ObjectId) >= 0;
+    }
+
+    public bool PlacementHintVisible => _placementField != null && _placementField.activeSelf;
+
+    public void SetPlacementField(GameObject field) => _placementField = field;
+
+    /// <summary>Показывает или скрывает поле-окантовку места установки.</summary>
+    public void SetPlacementHint(bool visible)
+    {
+        if (_placementField == null) return;
+        if (_placementField.activeSelf != visible) _placementField.SetActive(visible);
     }
 
     public override bool CanHover(IXRHoverInteractable interactable)

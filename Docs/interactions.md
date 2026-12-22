@@ -41,10 +41,10 @@
 
 | Событие | Когда возникает | Кто отправляет | Кто обрабатывает |
 | --- | --- | --- | --- |
-| `Grabbed` | Игрок взял предмет рукой | `InteractionRelay` на `XRGrabInteractable` | `StageManager`, `StageFlow` (S01) |
-| `Released` | Игрок отпустил предмет вне гнезда | `InteractionRelay` | `StageManager` |
-| `Activated` | Нажат курок у предмета в руке | `InteractionRelay` | `StageManager` |
-| `Pressed` | Нажата кнопка в мире или кнопка UI | `InteractionRelay` / `UIButtonRelay` | `StageManager`, `LiftMechanic` (`btn_test`) |
+| `Grabbed` | Игрок взял предмет курком (`Trigger`) | `InteractionRelay` на `XRGrabInteractable` | `StageManager`, `StageFlow` (S01) |
+| `Released` | Игрок отпустил предмет вне гнезда — предмет плавно возвращается на место (`ReturnToHome`) | `InteractionRelay` | `StageManager` |
+| `Activated` | Курок у предмета в руке (курок же — `Select`; механиками событие не используется) | `InteractionRelay` | `StageManager` |
+| `Pressed` | Нажата курком кнопка в мире или кнопка UI | `InteractionRelay` / `UIButtonRelay` | `StageManager`, `LiftMechanic` (`btn_test`) |
 | `SocketPlaced` | Предмет встал в гнездо | `SocketRelay` | `StageManager`, `LiftMechanic` |
 | `SocketRemoved` | Предмет вынут из гнезда | `SocketRelay` | `StageManager`, `LiftMechanic` |
 | `SocketRejected` | В гнездо пытаются вставить предмет другого вида | `SocketRelay` | `StageManager` |
@@ -53,20 +53,27 @@
 ложные `Grabbed`/`Released`; события гнезда приходят только от `SocketRelay`.
 У `SocketRejected` есть пауза 1 с, чтобы не спамить вибрацией и логом.
 
+Управление в VR: `Trigger` — выбор/захват/нажатие (в XR Device Simulator это ЛКМ);
+`Grip` (G; в ПК/симуляторе — клавиша G) — только подсказка места установки: пока она
+удерживается, `PlacementFieldController` включает `FilteredSocket.SetPlacementHint(true)`
+у подходящего свободного гнезда для взятого или наведённого механизма (зелёная
+рамка-окантовка с подписью «МЕСТО: …»). Предмет, отпущенный не в гнезде, через
+`ReturnToHome` плавно возвращается на исходное место; в гнезде остаётся.
+
 ## 4. Интерактивные объекты сцены
 
 | ID | Объект | Как взаимодействует | Компоненты | Куда / с чем | События | Этапы |
 | --- | --- | --- | --- | --- | --- | --- |
-| `item_load` | Тяжёлый груз у платформы (`LoadPlatform`) | Берётся руками, но не поднимается: механика показывает большое усилие | `XRGrabInteractable`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | Платформа `LoadPlatform` | `Grabbed`, `Released` | S01 |
-| `item_lever_near` | Рычаг, опора ближе к грузу | Берётся и ставится в слот | `XRGrabInteractable`, `PartHolder`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | `socket_slot_1` | `Grabbed`, `Released`, `SocketPlaced`, `SocketRemoved` | S02, S05, S06 |
+| `item_load` | Тяжёлый груз у платформы (`LoadPlatform`) | Берётся курком, но ограничен полем «ПОЛЕ ГРУЗА»: можно лишь слегка сдвинуть/приподнять, вытащить или выкинуть нельзя; после отпускания возвращается на место | `XRGrabInteractable`, `FieldClampGrabTransformer`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | Платформа `LoadPlatform`, поле `LoadField` | `Grabbed`, `Released` | S01 |
+| `item_lever_near` | Рычаг, опора ближе к грузу | Берётся курком (`Trigger`) и ставится в гнездо; при удержании Grip (G) показывается поле-окантовка его гнезда; отпущенный мимо плавно возвращается на место | `XRGrabInteractable`, `PartHolder`, `InteractionRelay`, `ReturnToHome`, `HighlightTarget` | `socket_slot_1` | `Grabbed`, `Released`, `SocketPlaced`, `SocketRemoved` | S02, S05, S06 |
 | `item_lever_far` | Рычаг, опора дальше от груза | То же | То же | `socket_slot_1` | То же | S02, S05, S06 |
 | `item_gear_small_big` | Пара шестерён, ведущая меньше | То же | То же | `socket_slot_2` | То же | S03, S05, S06 |
 | `item_gear_big_small` | Пара шестерён, ведущая больше | То же | То же | `socket_slot_2` | То же | S03, S05, S06 |
 | `item_pulley_2` | Схема блоков с двумя несущими участками | То же | То же | `socket_slot_3` | То же | S03, S05, S06 |
-| `socket_slot_1` | Гнездо рычагов | Принимает только рычаги | `FilteredSocket` (наследник `XRSocketInteractor`), `SocketRelay`, `HighlightTarget` на площадке | `item_lever_near`, `item_lever_far` | `SocketPlaced`, `SocketRemoved`, `SocketRejected` | S02, S05, S06 |
+| `socket_slot_1` | Гнездо рычагов | Принимает только рычаги | `FilteredSocket` (наследник `XRSocketInteractor`), `PlacementField` (поле-окантовка с подписью, скрыто до Grip), `SocketRelay`, `HighlightTarget` на площадке | `item_lever_near`, `item_lever_far` | `SocketPlaced`, `SocketRemoved`, `SocketRejected` | S02, S05, S06 |
 | `socket_slot_2` | Гнездо шестерён | Принимает только пары шестерён | То же | `item_gear_small_big`, `item_gear_big_small` | То же | S03, S05, S06 |
 | `socket_slot_3` | Гнездо блоков | Принимает только схемы блоков | То же | `item_pulley_2` | То же | S03, S05, S06 |
-| `btn_test` | Кнопка «Испытание» перед верстаком | Нажимается лучом/рукой; колпачок наклоняется | `XRSimpleInteractable`, `InteractionRelay`, `ToggleInteractable`; `HighlightTarget` на основании (`hl_btn_test`) | Запускает `LiftMechanic` | `Pressed` | S02, S03, S05, S06 |
+| `btn_test` | Кнопка «Испытание» перед верстаком | Нажимается курком (`Trigger`) / ЛКМ; колпачок наклоняется | `XRSimpleInteractable`, `InteractionRelay`, `ToggleInteractable`; `HighlightTarget` на основании (`hl_btn_test`) | Запускает `LiftMechanic` | `Pressed` | S02, S03, S05, S06 |
 | `screen_indicator` | Экран с усилием, путём руки и скоростью груза | Только показывает; три `ValueDisplay` | `ValueDisplay` × 3, `TMP_Text` | `LiftMechanic`, `OutcomePlayer.Played` | нет | S01–S06 |
 | `screen_journal` | Журнал наблюдений на левой стене | Читается, листается кнопками | `JournalScreen`, `TMP_Text` × 6 | `ui_journal_prev`, `ui_journal_next` | нет | S02–S06 |
 | `screen_scheme` | Схема принципа на левой стене | Только показывает | `TMP_Text` (статичная панель) | — | нет | S04 (подсвечен), виден всегда |
@@ -143,8 +150,13 @@
 ## 8. Где менять
 
 - Список допустимых ID гнезда — `WorkshopBuilder.CreateWorkbench`
-  (`socket.SetAllowedIds(...)`); после правки выполните
-  **Tools → VR Workshop → Build All**.
+  (`socket.SetAllowedIds(...)`) и подпись поля-окантовки (`hintLabel` в `CreateSocket`);
+  после правки выполните **Tools → VR Workshop → Build All**.
+- Привязки «выбор/нажатие на курок» — `Select`/`Select Value` карт `XRI Left/Right Interaction`
+  в `XRI Default Input Actions.inputactions` (должны быть `{TriggerButton}`/`{Trigger}`);
+  подсказка по Grip — `PlacementFieldController` (клавиша G и `GripButton` контроллеров).
+- Поле груза — `LoadFieldOffset`/`LoadFieldHalfExtents` в `WorkshopBuilder.BuildLoadPrefab`
+  (`FieldClampGrabTransformer`) и разметка `CreateLoadFieldMarker`.
 - ID предмета/гнезда — `Configure(...)` в `WorkshopBuilder` и префабы
   `Prefabs/Interactables/SM_Item*.prefab`.
 - Обработку событий — `StageManager.OnInteraction`, `LiftMechanic.Handle`,

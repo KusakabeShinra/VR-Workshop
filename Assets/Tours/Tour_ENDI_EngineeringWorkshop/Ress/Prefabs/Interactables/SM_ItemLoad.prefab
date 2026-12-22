@@ -225,6 +225,7 @@ GameObject:
   - component: {fileID: 6630637566339711217}
   - component: {fileID: 3435202154239628687}
   - component: {fileID: 6768674881733830453}
+  - component: {fileID: 3939083026878022163}
   - component: {fileID: 2912242004725171267}
   - component: {fileID: 5411506927132372409}
   - component: {fileID: 126031795253932712}
@@ -421,14 +422,40 @@ MonoBehaviour:
   m_ForceGravityOnDetach: 0
   m_UnparentTransformOnGrab: 1
   m_RetainTransformParent: 1
-  m_StartingSingleGrabTransformers: []
+  m_StartingSingleGrabTransformers:
+  - {fileID: 3939083026878022163}
   m_StartingMultipleGrabTransformers: []
-  m_AddDefaultGrabTransformers: 1
+  m_AddDefaultGrabTransformers: 0
   m_FarAttachMode: 0
   m_LimitLinearVelocity: 0
   m_LimitAngularVelocity: 0
   m_MaxLinearVelocityDelta: 10
   m_MaxAngularVelocityDelta: 20
+--- !u!114 &3939083026878022163
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8240792801969637549}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2eb9df8ca7f2d72478de3df992ec0391, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FieldClampGrabTransformer
+  m_PermittedDisplacementAxes: 7
+  m_ConstrainedAxisDisplacementMode: 1
+  m_TwoHandedRotationMode: 1
+  m_AllowOneHandedScaling: 1
+  m_AllowTwoHandedScaling: 0
+  m_OneHandedScaleSpeed: 0.5
+  m_ThresholdMoveRatioForScale: 0.05
+  m_ClampScaling: 1
+  m_MinimumScaleRatio: 0.25
+  m_MaximumScaleRatio: 2
+  m_ScaleMultiplier: 0.25
+  _fieldCenterOffset: {x: 0, y: 0.1, z: 0}
+  _fieldHalfExtents: {x: 0.12, y: 0.12, z: 0.12}
 --- !u!114 &2912242004725171267
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -457,6 +484,8 @@ MonoBehaviour:
   _dropDepth: 0.5
   _maxDistance: 8
   _delay: 2
+  _returnOnRelease: 1
+  _returnOnReleaseSeconds: 0.5
 --- !u!114 &126031795253932712
 MonoBehaviour:
   m_ObjectHideFlags: 0

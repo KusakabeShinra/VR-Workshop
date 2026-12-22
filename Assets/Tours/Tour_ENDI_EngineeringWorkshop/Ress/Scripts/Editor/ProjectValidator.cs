@@ -9,6 +9,7 @@ using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Video;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
@@ -76,6 +77,7 @@ public static class ProjectValidator
         ValidateEnvironment(roots, all);
         ValidateGameModes(roots);
         ValidateXr(roots);
+        ValidateControlsAndFields(roots);
         ValidateIntroVideo(roots);
         ValidateMotionAndCollisions(roots, all);
         ValidateAudioAndAssistant(roots);
@@ -541,6 +543,10 @@ public static class ProjectValidator
         var canvases = roots.SelectMany(r => r.GetComponentsInChildren<Canvas>(true)).ToArray();
         foreach (var canvas in canvases)
         {
+            // Подписи полей-окантовок (подсказки мест установки и поля груза) намеренно
+            // без рейкастеров, чтобы не перехватывать луч UI-взаимодействия.
+            if (canvas.GetComponentInParent<PlacementField>(true) != null || canvas.name == "LoadFieldLabel")
+                continue;
             if (canvas.renderMode != RenderMode.WorldSpace)
                 Warnings.Add($"{canvas.name}: Render Mode не World Space");
             var raycaster = canvas.GetComponent<TrackedDeviceGraphicRaycaster>();
@@ -863,6 +869,185 @@ public static class ProjectValidator
                 !source.Contains("#if UNITY_EDITOR"))
                 Errors.Add("GameModeController: XR Device Simulator должен включаться только в редакторе без активной гарнитуры");
         }
+    }
+
+    private static void ValidateInputBindings()
+    {
+        var asset = AssetDatabase.FindAssets("XRI Default Input Actions t:InputActionAsset")
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Select(AssetDatabase.LoadAssetAtPath<InputActionAsset>)
+            .FirstOrDefault(a => a != null);
+        if (asset == null)
+        {
+            Errors.Add("Не найден XRI Default Input Actions для проверки привязок");
+            return;
+        }
+
+        foreach (var mapName in new[] { "XRI Left Interaction", "XRI Right Interaction" })
+        {
+            var map = asset.FindActionMap(mapName, false);
+            if (map == null)
+            {
+                Errors.Add($"Input Actions: нет карты '{mapName}'");
+                continue;
+            }
+
+            foreach (var actionName in new[] { "Select", "Select Value", "UI Press" })
+            {
+                var action = map.FindAction(actionName, false);
+                if (action == null)
+                {
+                    Errors.Add($"Input Actions/{mapName}: нет действия '{actionName}'");
+                    continue;
+                }
+
+                bool hasControllerTrigger = false;
+                bool hasControllerGrip = false;
+                var paths = new List<string>();
+                foreach (var binding in action.bindings)
+                {
+                    string path = binding.path ?? string.Empty;
+                    paths.Add(path);
+                    if (!path.Contains("<XRController>")) continue;
+                    if (path.Contains("Trigger")) hasControllerTrigger = true;
+                    if (path.Contains("Grip")) hasControllerGrip = true;
+                }
+
+                string details = string.Join(" | ", paths);
+                if (!hasControllerTrigger)
+                    Errors.Add($"Input Actions/{mapName}/{actionName}: нет привязки к курку (Trigger) контроллера [{details}]");
+                if (hasControllerGrip)
+                    Errors.Add($"Input Actions/{mapName}/{actionName}: осталась привязка к Grip (G) — взаимодействия должны быть на курке [{details}]");
+            }
+        }
+    }
+
+    private static void ValidateGrabAndReturn()
+    {
+        foreach (var name in new[]
+                 {
+                     "SM_ItemLoad", "SM_ItemLeverNear", "SM_ItemLeverFar",
+                     "SM_ItemGearSmallBig", "SM_ItemGearBigSmall", "SM_ItemPulley2"
+                 })
+        {
+            string path = BuilderPaths.Prefabs + "/Interactables/" + name + ".prefab";
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null)
+            {
+                Errors.Add($"Нет префаба предмета: {path}");
+                continue;
+            }
+
+            var home = prefab.GetComponent<ReturnToHome>();
+            if (home == null)
+            {
+                Errors.Add($"{name}: нет ReturnToHome");
+            }
+            else
+            {
+                var so = new SerializedObject(home);
+                var flag = so.FindProperty("_returnOnRelease");
+                if (flag == null || !flag.boolValue)
+                    Errors.Add($"{name}: ReturnToHome._returnOnRelease выключен — предмет останется висеть после отпускания");
+                var seconds = so.FindProperty("_returnOnReleaseSeconds");
+                if (seconds == null || seconds.floatValue <= 0.05f)
+                    Errors.Add($"{name}: ReturnToHome._returnOnReleaseSeconds должен быть больше 0,05 с");
+            }
+        }
+
+        var loadPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+            BuilderPaths.Prefabs + "/Interactables/SM_ItemLoad.prefab");
+        if (loadPrefab == null) return;
+
+        var clamp = loadPrefab.GetComponent<FieldClampGrabTransformer>();
+        if (clamp == null)
+        {
+            Errors.Add("SM_ItemLoad: нет FieldClampGrabTransformer — груз можно вытащить из поля");
+            return;
+        }
+
+        var clampSo = new SerializedObject(clamp);
+        var half = clampSo.FindProperty("_fieldHalfExtents");
+        if (half == null)
+        {
+            Errors.Add("FieldClampGrabTransformer: нет _fieldHalfExtents");
+        }
+        else
+        {
+            var h = half.vector3Value;
+            if (h.x <= 0.01f || h.y <= 0.01f || h.z <= 0.01f)
+                Errors.Add($"FieldClampGrabTransformer: поле груза пустое ({h})");
+            else if (h.x > 0.6f || h.y > 0.6f || h.z > 0.6f)
+                Errors.Add($"FieldClampGrabTransformer: поле груза слишком большое ({h})");
+        }
+
+        var grab = loadPrefab.GetComponent<XRGrabInteractable>();
+        if (grab != null)
+        {
+            if (grab.addDefaultGrabTransformers)
+                Errors.Add("SM_ItemLoad: addDefaultGrabTransformers должен быть выключен, иначе стандартный трансформер перезапишет ограничение поля");
+            if (!grab.startingSingleGrabTransformers.Contains(clamp))
+                Errors.Add("SM_ItemLoad: FieldClampGrabTransformer не зарегистрирован в startingSingleGrabTransformers");
+        }
+    }
+
+    private static void ValidateControlsAndFields(GameObject[] roots)
+    {
+        ValidateInputBindings();
+        ValidateGrabAndReturn();
+
+        var sockets = roots.SelectMany(r => r.GetComponentsInChildren<FilteredSocket>(true)).ToArray();
+        if (sockets.Length < 3)
+            Errors.Add($"Гнёзда: найдено {sockets.Length}, ожидалось 3");
+
+        int fields = 0;
+        foreach (var socket in sockets)
+        {
+            var so = new SerializedObject(socket);
+            var fieldProp = so.FindProperty("_placementField");
+            var field = fieldProp != null ? fieldProp.objectReferenceValue as GameObject : null;
+            if (field == null)
+            {
+                Errors.Add($"Гнездо {socket.name}: не назначено поле-окантовка (_placementField)");
+                continue;
+            }
+
+            fields++;
+            if (field.activeSelf)
+                Errors.Add($"Гнездо {socket.name}: поле-окантовка должно быть скрыто до удержания Grip");
+            if (field.GetComponent<PlacementField>() == null)
+                Errors.Add($"Гнездо {socket.name}: на поле-окантовке нет PlacementField");
+            if (field.GetComponentsInChildren<Renderer>(true).Length < 5)
+                Errors.Add($"Гнездо {socket.name}: рамка поля-окантовки не собрана");
+            if (field.GetComponentInChildren<TMP_Text>(true) == null)
+                Errors.Add($"Гнездо {socket.name}: у поля-окантовки нет подписи");
+            if (field.GetComponentInChildren<GraphicRaycaster>(true) != null)
+                Errors.Add($"Гнездо {socket.name}: подпись поля-окантовки не должна перехватывать UI-луч (GraphicRaycaster)");
+        }
+        if (fields == 0) Errors.Add("Ни у одного гнезда нет поля-окантовки");
+
+        var hint = roots.SelectMany(r => r.GetComponentsInChildren<PlacementFieldController>(true)).FirstOrDefault();
+        if (hint == null)
+        {
+            Errors.Add("Нет PlacementFieldController (подсказка места установки по Grip)");
+        }
+        else
+        {
+            var so = new SerializedObject(hint);
+            var socketsProp = so.FindProperty("_sockets");
+            if (socketsProp == null || socketsProp.arraySize < 3)
+                Errors.Add("PlacementFieldController: не назначены гнёзда");
+            var camProp = so.FindProperty("_camera");
+            if (camProp == null || camProp.objectReferenceValue == null)
+                Errors.Add("PlacementFieldController: не назначена камера");
+        }
+
+        var loadField = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+            .FirstOrDefault(t => t.name == "LoadField");
+        if (loadField == null)
+            Errors.Add("Нет видимой разметки поля груза LoadField");
+        else if (loadField.GetComponentInChildren<TMP_Text>(true) == null)
+            Errors.Add("LoadField: нет подписи поля груза");
     }
 
     private static void ValidateIntroVideo(GameObject[] roots)

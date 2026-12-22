@@ -54,7 +54,12 @@ public static class WorkshopBuilder
         public Material Ceiling;
         public Material AssistantRobot;
         public Material AssistantRobotScreen;
+        public Material PlacementField;
+        public Material LoadField;
     }
+
+    private static readonly Vector3 LoadFieldOffset = new(0f, 0.10f, 0f);
+    private static readonly Vector3 LoadFieldHalfExtents = new(0.12f, 0.12f, 0.12f);
 
     private sealed class ScreenRefs
     {
@@ -177,7 +182,11 @@ public static class WorkshopBuilder
                 new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f),
             AssistantRobot = BuilderPaths.GetOrCreateTexturedMaterial("M_AssistantRobot",
                 AssistantAssets.BaseColorPath, Color.white, 1f, 1f),
-            AssistantRobotScreen = GetOrCreateAssistantScreenMaterial()
+            AssistantRobotScreen = GetOrCreateAssistantScreenMaterial(),
+            PlacementField = BuilderPaths.GetOrCreateMaterial("M_PlacementField",
+                new Color(0.10f, 0.85f, 0.45f), 0.1f, 0.45f, new Color(0.15f, 1.3f, 0.55f)),
+            LoadField = BuilderPaths.GetOrCreateMaterial("M_LoadField",
+                new Color(0.95f, 0.68f, 0.10f), 0.1f, 0.4f, new Color(1.2f, 0.65f, 0.05f))
         };
         ConfigureAssistantRobotMaterial(materials.AssistantRobot);
         return materials;
@@ -563,6 +572,13 @@ public static class WorkshopBuilder
         grab.throwOnDetach = false;
         grab.forceGravityOnDetach = false;
 
+        // Груз нельзя вытащить из его поля: цель захвата обрезается FieldClampGrabTransformer,
+        // а после отпускания ReturnToHome плавно возвращает груз на место.
+        grab.addDefaultGrabTransformers = false;
+        var fieldClamp = root.AddComponent<FieldClampGrabTransformer>();
+        fieldClamp.Configure(LoadFieldOffset, LoadFieldHalfExtents);
+        grab.startingSingleGrabTransformers.Add(fieldClamp);
+
         var relay = root.AddComponent<InteractionRelay>();
         relay.Configure("item_load");
 
@@ -701,6 +717,9 @@ public static class WorkshopBuilder
         lift.Configure(ProjectDataBuilder.RulesLift, ProjectDataBuilder.TaskMain, station.Sockets, "btn_test",
             screenRefs.Effort, screenRefs.Path, screenRefs.Speed, loadMover, setups);
         lift.SetActiveStages(new[] { "S02", "S03", "S05", "S06" });
+
+        var placementHints = systemsRoot.AddComponent<PlacementFieldController>();
+        placementHints.Configure(station.Sockets, rig.Camera);
 
         questionRunner.Configure(ProjectDataBuilder.Questions, screenRefs.Question,
             screenRefs.Question.GetComponent<ScreenPlacer>(), assistant, true);
@@ -932,11 +951,11 @@ public static class WorkshopBuilder
 
         var slots = new FilteredSocket[3];
         slots[0] = CreateSocket(bench, "socket_slot_1", 1, new Vector3(-3.6f, 0.99f, 3.7f), _materials.Slot1,
-            new[] { "item_lever_near", "item_lever_far" });
+            new[] { "item_lever_near", "item_lever_far" }, "МЕСТО: РЫЧАГ");
         slots[1] = CreateSocket(bench, "socket_slot_2", 2, new Vector3(-2.2f, 0.99f, 3.7f), _materials.Slot2,
-            new[] { "item_gear_small_big", "item_gear_big_small" });
+            new[] { "item_gear_small_big", "item_gear_big_small" }, "МЕСТО: ШЕСТЕРНИ");
         slots[2] = CreateSocket(bench, "socket_slot_3", 3, new Vector3(-0.8f, 0.99f, 3.7f), _materials.Slot3,
-            new[] { "item_pulley_2" });
+            new[] { "item_pulley_2" }, "МЕСТО: БЛОК");
 
         CreateTestButton(bench);
 
@@ -1039,7 +1058,7 @@ public static class WorkshopBuilder
     }
 
     private static FilteredSocket CreateSocket(Transform parent, string socketId, int number, Vector3 position,
-        Material color, string[] allowedIds)
+        Material color, string[] allowedIds, string hintLabel)
     {
         var root = new GameObject(socketId);
         root.layer = 0;
@@ -1077,7 +1096,56 @@ public static class WorkshopBuilder
 
         var relay = root.AddComponent<SocketRelay>();
         relay.Configure(socketId);
+
+        // Поле-окантовка «куда ставить»: появляется по удержанию Grip (G) для подходящего механизма.
+        var placementField = CreatePlacementField(root.transform, hintLabel);
+        socket.SetPlacementField(placementField);
         return socket;
+    }
+
+    private static GameObject CreatePlacementField(Transform parent, string labelText)
+    {
+        var field = new GameObject("PlacementField");
+        field.transform.SetParent(parent, false);
+        field.transform.localPosition = new Vector3(0f, 0.075f, 0f);
+
+        const float half = 0.46f;
+        const float thickness = 0.045f;
+        const float barHeight = 0.03f;
+        const float corner = 0.12f;
+        var mat = _materials.PlacementField;
+        BuilderPaths.Cube("FrameFront", field.transform, new Vector3(0f, 0f, -half),
+            new Vector3(half * 2f + thickness, barHeight, thickness), mat);
+        BuilderPaths.Cube("FrameBack", field.transform, new Vector3(0f, 0f, half),
+            new Vector3(half * 2f + thickness, barHeight, thickness), mat);
+        BuilderPaths.Cube("FrameLeft", field.transform, new Vector3(-half, 0f, 0f),
+            new Vector3(thickness, barHeight, half * 2f + thickness), mat);
+        BuilderPaths.Cube("FrameRight", field.transform, new Vector3(half, 0f, 0f),
+            new Vector3(thickness, barHeight, half * 2f + thickness), mat);
+        for (int ix = -1; ix <= 1; ix += 2)
+        for (int iz = -1; iz <= 1; iz += 2)
+            BuilderPaths.Cube($"Corner_{ix}_{iz}", field.transform, new Vector3(ix * half, 0.012f, iz * half),
+                new Vector3(corner, barHeight * 1.5f, corner), mat);
+
+        CreateFieldLabel(field.transform, "FieldLabel", labelText, new Vector3(0f, 0.86f, 0f),
+            new Vector2(760f, 150f), 62f, new Color(0.55f, 1f, 0.75f));
+        field.AddComponent<PlacementField>();
+        field.SetActive(false);
+        return field;
+    }
+
+    private static void CreateFieldLabel(Transform parent, string name, string text, Vector3 localPosition,
+        Vector2 size, float fontSize, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = localPosition;
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = Vector3.one * 0.001f;
+        go.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+        go.GetComponent<RectTransform>().sizeDelta = size;
+        // Без GraphicRaycaster: подпись не перехватывает луч UI-взаимодействия.
+        BuilderPaths.CreateText(go.transform, "Text", text, Vector2.zero, size, fontSize, color);
     }
 
     private static void CreateTestButton(Transform parent)
@@ -1185,6 +1253,36 @@ public static class WorkshopBuilder
         system.transform.SetParent(root, false);
         loadMover = system.AddComponent<LoadMover>();
         loadMover.Configure(load.transform, platformPoint.transform);
+
+        CreateLoadFieldMarker(root, new Vector3(3.6f, 0f, 0.8f));
+    }
+
+    private static void CreateLoadFieldMarker(Transform root, Vector3 center)
+    {
+        var field = new GameObject("LoadField");
+        field.transform.SetParent(root, false);
+        field.transform.position = center;
+
+        const float half = 0.78f;
+        const float thickness = 0.06f;
+        const float barHeight = 0.025f;
+        var mat = _materials.LoadField;
+        BuilderPaths.Cube("FrameFront", field.transform, new Vector3(0f, 0.03f, -half),
+            new Vector3(half * 2f + thickness, barHeight, thickness), mat);
+        BuilderPaths.Cube("FrameBack", field.transform, new Vector3(0f, 0.03f, half),
+            new Vector3(half * 2f + thickness, barHeight, thickness), mat);
+        BuilderPaths.Cube("FrameLeft", field.transform, new Vector3(-half, 0.03f, 0f),
+            new Vector3(thickness, barHeight, half * 2f + thickness), mat);
+        BuilderPaths.Cube("FrameRight", field.transform, new Vector3(half, 0.03f, 0f),
+            new Vector3(thickness, barHeight, half * 2f + thickness), mat);
+        const float corner = 0.18f;
+        for (int ix = -1; ix <= 1; ix += 2)
+        for (int iz = -1; iz <= 1; iz += 2)
+            BuilderPaths.Cube($"Corner_{ix}_{iz}", field.transform, new Vector3(ix * half, 0.045f, iz * half),
+                new Vector3(corner, 0.05f, corner), mat);
+
+        CreateFieldLabel(field.transform, "LoadFieldLabel", "ПОЛЕ ГРУЗА", new Vector3(0f, 0.48f, -half - 0.02f),
+            new Vector2(900f, 150f), 58f, new Color(1f, 0.78f, 0.3f));
     }
 
     private static AssistantController CreateAssistant(GameObject assistantPrefab)
@@ -1502,7 +1600,7 @@ public static class WorkshopBuilder
         var camera = Camera.main;
         if (camera == null) Debug.LogWarning("[WorkshopBuilder] Camera.main не найден: Event Camera у экранов не задана.");
 
-        foreach (var canvas in Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+        foreach (var canvas in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (camera != null) canvas.worldCamera = camera;
             var raycaster = canvas.GetComponent<TrackedDeviceGraphicRaycaster>();

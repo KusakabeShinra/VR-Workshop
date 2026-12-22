@@ -347,6 +347,8 @@ MonoBehaviour:
   _dropDepth: 0.5
   _maxDistance: 8
   _delay: 2
+  _returnOnRelease: 1
+  _returnOnReleaseSeconds: 0.5
 --- !u!114 &4863903845584283345
 MonoBehaviour:
   m_ObjectHideFlags: 0

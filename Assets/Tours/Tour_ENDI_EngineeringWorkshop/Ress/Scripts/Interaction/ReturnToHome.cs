@@ -1,6 +1,8 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 
 [RequireComponent(typeof(XRBaseInteractable), typeof(Rigidbody))]
 public class ReturnToHome : MonoBehaviour
@@ -8,6 +10,9 @@ public class ReturnToHome : MonoBehaviour
     [SerializeField] private float _dropDepth = 0.5f;
     [SerializeField] private float _maxDistance = 8f;
     [SerializeField] private float _delay = 2f;
+    [Tooltip("Плавно возвращать предмет на место после отпускания, если он не попал в гнездо.")]
+    [SerializeField] private bool _returnOnRelease = true;
+    [SerializeField] private float _returnOnReleaseSeconds = 0.5f;
 
     private XRBaseInteractable _interactable;
     private Rigidbody _rigidbody;
@@ -15,10 +20,12 @@ public class ReturnToHome : MonoBehaviour
     private Vector3 _homePosition;
     private Quaternion _homeRotation;
     private Coroutine _returnRoutine;
+    private Coroutine _pendingReturn;
     private bool _returning;
     private float _timer;
 
     public bool IsReturning => _returning;
+    public bool ReturnOnRelease => _returnOnRelease;
 
     private void Awake()
     {
@@ -33,12 +40,69 @@ public class ReturnToHome : MonoBehaviour
         if (_rigidbody != null) _rigidbody.interpolation = RigidbodyInterpolation.None;
     }
 
+    private void OnEnable()
+    {
+        if (_interactable == null) _interactable = GetComponent<XRBaseInteractable>();
+        if (_interactable == null) return;
+        _interactable.selectEntered.AddListener(OnSelectEntered);
+        _interactable.selectExited.AddListener(OnSelectExited);
+    }
+
     private void OnDisable()
     {
+        if (_interactable != null)
+        {
+            _interactable.selectEntered.RemoveListener(OnSelectEntered);
+            _interactable.selectExited.RemoveListener(OnSelectExited);
+        }
+        if (_pendingReturn != null) StopCoroutine(_pendingReturn);
+        _pendingReturn = null;
         if (_returnRoutine != null) StopCoroutine(_returnRoutine);
         _returnRoutine = null;
         _returning = false;
         SetCollidersEnabled(true);
+    }
+
+    private void OnSelectEntered(SelectEnterEventArgs args)
+    {
+        // Если предмет снова взяли во время возврата — отдаём управление захвату.
+        if (_pendingReturn != null)
+        {
+            StopCoroutine(_pendingReturn);
+            _pendingReturn = null;
+        }
+        if (_returning && _returnRoutine != null)
+        {
+            StopCoroutine(_returnRoutine);
+            _returnRoutine = null;
+            _returning = false;
+            SetCollidersEnabled(true);
+        }
+        _timer = 0f;
+    }
+
+    private void OnSelectExited(SelectExitEventArgs args)
+    {
+        if (!_returnOnRelease || _interactable == null) return;
+        // Снятие из гнезда (Eject) — не бросок: возвратом управляют механика и DesktopInteractor.
+        if (args.interactorObject is XRSocketInteractor) return;
+        if (!isActiveAndEnabled) return;
+
+        if (_pendingReturn != null) StopCoroutine(_pendingReturn);
+        _pendingReturn = StartCoroutine(ReturnIfNotPlaced());
+    }
+
+    private IEnumerator ReturnIfNotPlaced()
+    {
+        // Даём XRInteractionManager шанс передать предмет гнезду: после отпускания
+        // подходящее гнездо выбирает предмет само (на следующих кадрах).
+        yield return null;
+        yield return null;
+        _pendingReturn = null;
+
+        if (_interactable == null || _interactable.isSelected) yield break;
+        if (!isActiveAndEnabled) yield break;
+        Return(_returnOnReleaseSeconds);
     }
 
     private void Update()
@@ -64,7 +128,7 @@ public class ReturnToHome : MonoBehaviour
     }
 
     /// <summary>Плавно убирает деталь обратно на исходное место.</summary>
-    public void Return(float seconds = 0.35f)
+    public void Return(float seconds = 0.5f)
     {
         if (!isActiveAndEnabled)
         {
@@ -78,6 +142,8 @@ public class ReturnToHome : MonoBehaviour
 
     public void Respawn()
     {
+        if (_pendingReturn != null) StopCoroutine(_pendingReturn);
+        _pendingReturn = null;
         if (_returnRoutine != null) StopCoroutine(_returnRoutine);
         _returnRoutine = null;
         _returning = false;

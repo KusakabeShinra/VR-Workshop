@@ -27,10 +27,12 @@
 | Прыжок | `Space` |
 | Обзор | удерживать **ПКМ**, вести мышь |
 | Взаимодействие | **ЛКМ** по детали, слоту, кнопке или ящику |
+| Подсказка места установки | удерживать **`G`** и навести мышь на деталь |
 | Отпустить курсор | `Esc` |
 
 ЛКМ по детали отправляет её в ближайший подходящий слот, ЛКМ по слоту вынимает деталь.
 Кнопка «Испытание» нажимается кликом, ящик верстака открывается и закрывается кликом.
+Если зажать `G` и навести мышь на механизм, у его гнезда появляется зелёное поле-окантовка.
 Окружение, верстак и ящики имеют коллайдеры, поэтому игрок не проходит сквозь них.
 
 ### VR-режим в редакторе
@@ -40,8 +42,15 @@
 симулятора в Play Mode. Если гарнитура активна (и всегда в сборке) симулятор не включается — работают
 OpenXR и реальные контроллеры.
 
+Взаимодействия выполняются **курком** — `Trigger` (в XR Device Simulator это **ЛКМ**): взять/отпустить
+предмет, нажать кнопку или UI. Клавиша **`G`** (`Grip`) — подсказка места установки: пока она
+нажата, у подходящего свободного гнезда для взятого в руку или наведённого лучом механизма
+появляется зелёное поле-окантовка с подписью («МЕСТО: РЫЧАГ», «ШЕСТЕРНИ», «БЛОК»).
+
 | Действие | Клавиша |
 | --- | --- |
+| Взять / отпустить / нажать / UI | **ЛКМ** (курок `Trigger`) |
+| Поле-окантовка места установки | удерживать **`G`** (`Grip`) |
 | Следующий этап | `N` |
 | Предыдущий этап | `B` |
 | Начать сценарий заново | `F5` |
@@ -70,10 +79,16 @@ OpenXR и реальные контроллеры.
 
 - **Перемещение** — телепорт-луч (Starter Assets) или плавное перемещение, если включено в XR Origin.
 - **Поворот** — snap turn на правом стике.
-- **Взять предмет** — луч/захват контроллера, кнопка `Grip`.
-- **Нажать кнопку или UI** — луч и `Trigger`.
-- **Положить деталь в гнездо** — отпустить её над слотом `socket_slot_1..3`.
-- **Запустить испытание** — нажать кнопку `btn_test` перед верстаком.
+- **Взять/отпустить предмет** — луч и `Trigger` (курок).
+- **Нажать кнопку или UI** — луч и `Trigger` (курок).
+- **Поле-окантовка места установки** — удерживать `Grip` (G): вокруг подходящего свободного
+  гнезда появляется рамка с подписью, куда ставить взятый (или наведённый лучом) механизм.
+- **Положить деталь в гнездо** — отпустить её над слотом `socket_slot_1..3`; в гнезде деталь
+  остаётся, а отпущенная мимо плавно возвращается на своё место (≈0,5 с).
+- **Груз `item_load`** — берётся курком, но ограничен своим полем (жёлтая разметка «ПОЛЕ ГРУЗА»):
+  его можно лишь слегка сдвинуть/приподнять, нельзя вытащить из поля или выкинуть; после
+  отпускания возвращается на место.
+- **Запустить испытание** — нажать `btn_test` перед верстаком курком.
 
 Настройка XR хранится в `Assets/XR` (`XRGeneralSettingsPerBuildTarget.asset`,
 `Settings/OpenXR Package Settings.asset`, `Loaders/OpenXRLoader.asset`) и воспроизводимо
@@ -95,7 +110,7 @@ OpenXR и реальные контроллеры.
 
 | Этап | Что происходит | Условие перехода |
 | --- | --- | --- |
-| **S01. Знакомство** | Помощник объясняет задачу; игрок берёт груз руками и убеждается, что он слишком тяжёл | Захват `item_load` |
+| **S01. Знакомство** | Помощник объясняет задачу; игрок берёт груз курком и убеждается, что он слишком тяжёл (груз ограничен полем «ПОЛЕ ГРУЗА» и не выносится) | Захват `item_load` |
 | **S02. Рычаг** | В слот ставится один из двух рычагов, нажимается «Испытание» | Правильный исход `ok` (`lever_near`) |
 | **S03. Шестерни и блоки** | В слот ставится пара шестерён или схема блоков | Правильный исход `ok` |
 | **S04. Гипотеза** | На экране вопрос с тремя вариантами; ответ комментируется | Верный ответ / завершение вопроса |
@@ -129,10 +144,10 @@ Assets/
                     (стиль Aqua Laboratory из NeuroBots_1),
                     T_AssistantRobot_ScreenEmotions (атлас эмоций 4×4)
     Materials Library/
-      M_*           Wood, Metal, Accent, Danger, Button, Highlight, а также
-                    текстурированные M_Wood_Textured, M_Crate, M_Gear, M_Lever,
-                    M_Rope, M_Ceiling, M_AssistantRobot (синий корпус),
-                    M_AssistantRobot_Screen (экран эмоций)
+      M_*           Wood, Metal, Accent, Danger, Button, Highlight, PlacementField и
+                    LoadField (поля-окантовки), а также текстурированные M_Wood_Textured,
+                    M_Crate, M_Gear, M_Lever, M_Rope, M_Ceiling, M_AssistantRobot
+                    (синий корпус), M_AssistantRobot_Screen (экран эмоций)
     External Assets/
       Workshop1/    workshop.fbx, lever.fbx, woodbox.fbx, manipulator.fbx,
                     Real Rope.fbx, их текстуры и OriginalSampleScene.unity
@@ -166,7 +181,8 @@ Assets/
       Audio/        BackgroundMusic (тихий зацикленный фон с Low Pass)
       Highlight/    HighlightRegistry, HighlightTarget
       Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay,
-                    SlidingDrawer, ReturnToHome, ToggleInteractable, Haptics
+                    SlidingDrawer, ReturnToHome, FieldClampGrabTransformer,
+                    PlacementField, PlacementFieldController, ToggleInteractable, Haptics
       Mechanics/    LiftMechanic, LoadMover, GearSpinner, MechanismAnimator,
                     MechanismData, OutcomePlayer, JournalService, …
       Player/       GameModeController, DesktopPlayerController, DesktopInteractor
@@ -212,6 +228,18 @@ Assets/
 - `DesktopInteractor` — клики мышью по мировым объектам: деталь отправляется в ближайший
   подходящий `FilteredSocket`, слот вынимает деталь, кнопки и выдвижные ящики срабатывают по ЛКМ.
 - `SlidingDrawer` — плавное открытие/закрытие ящика верстака; внутри лежат инструменты и детали.
+- `ReturnToHome` — при отпускании предмета вне гнезда плавно возвращает его на исходное место
+  (≈0,5 с); если предмет подобрало гнездо (`SocketPlaced`), он остаётся в нём. Повторный захват
+  или `Respawn()` прерывают возврат; страховочный таймер возвращает «потерянные» предметы.
+  Взаимодействие — `Trigger` (в `XRI Default Input Actions` действия `Select`/`Select Value`
+  карт `XRI Left/Right Interaction` привязаны к `TriggerButton`/`Trigger`).
+- `PlacementFieldController` + `PlacementField` — подсказка места установки: по удержанию `Grip`
+  (G; в ПК/симуляторе — клавиша G) для взятого в руку или наведённого механизма показывается
+  поле-окантовка (`FilteredSocket.SetPlacementHint`) его свободного гнезда с подписью; подписи —
+  мировые Canvas без `GraphicRaycaster`, чтобы не перехватывать UI-луч. Grip больше не берёт предметы.
+- `FieldClampGrabTransformer` — grab-transformer груза `item_load`: обрезает целевую позицию
+  прямоугольным полем вокруг исходного места (видимая разметка `LoadField` «ПОЛЕ ГРУЗА»),
+  поэтому груз можно лишь слегка сдвинуть, но нельзя вытащить из поля или выкинуть.
 - `GearSpinner` / `MechanismAnimator` — вращение шестерён и шкива во время испытания;
   направление и скорость зависят от передаточного отношения и исхода.
 - `AssistantController` — проигрывает реплики из `LineLibrary`, показывает субтитры, умеет `IsBusy`;
@@ -322,6 +350,13 @@ Unity.exe -batchmode -nographics -quit `
   `NearFarInteractor`/`XRRayInteractor`; маски `CurveInteractionCaster` и `SphereInteractionCaster`
   включают слой `Items` (а у дальнего луча — ещё `UI`); `GameModeController` включает симулятор
   только под `#if UNITY_EDITOR` и без активной гарнитуры;
+- управление и поля: в `XRI Default Input Actions` действия `Select`, `Select Value` и `UI Press`
+  карт `XRI Left/Right Interaction` привязаны к `Trigger` (без `Grip`); у всех шести предметов
+  `ReturnToHome._returnOnRelease = true`; у `SM_ItemLoad` есть `FieldClampGrabTransformer`,
+  `addDefaultGrabTransformers` выключен, трансформер входит в `startingSingleGrabTransformers`,
+  а поле ненулевое и умеренное; у каждого `FilteredSocket` назначено скрытое поле-окантовка
+  с `PlacementField`, рамкой и подписью без `GraphicRaycaster`; в сцене есть
+  `PlacementFieldController` (3 гнезда и камера) и разметка `LoadField` с подписью;
 - озвучка: длительность каждого клипа совпадает с `VoiceSpecs` (в пределах 0,02 с), то есть клипы
   пересобраны после правки границ.
 
@@ -346,12 +381,19 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 эмоции экрана меняются (`Neutral` → `Happy`/`Angry`/`Curious`). Копии контрольных кадров лежат
 в репозитории.
 
-Проверка после исправлений (Play Mode в batchmode, VR-режим с симулятором): `Button_VR` включает
-режим VR и `XR Device Simulator` (в редакторе без гарнитуры), модальность активирует оба
-`NearFarInteractor`; луч правого контроллера наводится на `ui_video_skip` и триггером (`UI Press`)
-нажимает «Пропустить» — стартует S01; в S01 звучат только `S01_L01` и `S01_L02`, затем луч
-правого контроллера наводится на `item_load` (слой `Items`) и `Grip` (`Select`) захватывает груз —
-`InteractionRelay` шлёт `Grabbed`, звучит `S01_L03`, после удержания сценарий переходит на S02.
+Проверка после исправлений (Play Mode в batchmode, VR-режим с симулятором, 38 проверок): `Button_VR`
+включает режим VR и `XR Device Simulator` (в редакторе без гарнитуры), модальность активирует оба
+`NearFarInteractor`; луч правого контроллера наводится на `ui_video_skip` и курком (`Trigger` = ЛКМ,
+`UI Press`) нажимает «Пропустить» — стартует S01; в S01 звучат только `S01_L01` и `S01_L02`, затем
+луч наводится на `item_load` (слой `Items`) и `Trigger` захватывает груз — `InteractionRelay` шлёт
+`Grabbed`, звучит `S01_L03`. При попытке унести груз дальше его цель обрезается полем
+(`FieldClampGrabTransformer`: смещение осталось 0,28 м, позиция внутри `WorldFieldBounds`), после
+отпускания груз вернулся ровно в исходную точку, сценарий перешёл на S02. Для `item_lever_near`:
+`Grip` (G) без курка предмет не берёт, но показывает поле-окантовку только `socket_slot_1`
+(подпись на месте), после отпускания Grip поле скрывается; `Trigger` берёт рычаг, отпущенный в
+воздухе — плавно возвращается на место (расстояние 0,000); удерживая его над гнездом и отпустив
+курок, рычаг остаётся в `socket_slot_1` (`SocketPlaced`), поле занятого гнезда скрыто; повторный
+захват курком вынимает его (`SocketRemoved`), а отпущенный — возвращается на место.
 Распознавание речи по пересобранным клипам подтверждает: `AV_S04_L02` заканчивается без «Да»,
 `AV_S04_OK` начинается с «Да, нужно сочетать рычаг и блоки…», `AV_S06_L01` — без «Помните»,
 `AV_S06_L02` начинается с «Помните: усилие, путь и скорость связаны».
@@ -383,6 +425,10 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
       и профили контроллеров; `NearFarInteractor` видит слой `Items` дальним и ближним захватом,
       UI нажимается триггером (`UI Press`); симулятор включается только в редакторе без гарнитуры.
 - [x] `InteractionEvent`, `InteractionBus`, `Haptics`, `InteractionRelay`, `ReturnToHome`.
+- [x] Взаимодействия на курке (`Trigger`; в XR Device Simulator — ЛКМ); `Grip` (G) показывает
+      поле-окантовку подходящего свободного гнезда (`PlacementFieldController` + `PlacementField`).
+- [x] Отпущенный вне гнезда предмет плавно возвращается на место; груз `item_load` ограничен
+      полем «ПОЛЕ ГРУЗА» (`FieldClampGrabTransformer`) и не выносится с арены.
 - [x] `FilteredSocket` + `SocketRelay` для трёх слотов.
 - [x] `ToggleInteractable` для кнопки «Испытание».
 - [x] Объекты `item_load`, `item_lever_near/far`, `item_gear_small_big/big_small`, `item_pulley_2`.
