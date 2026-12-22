@@ -13,7 +13,9 @@ public enum GameMode
 /// <summary>
 /// Стартовый выбор режима: VR-контроллеры или обычное управление с ПК.
 /// До выбора режима сценарий не запускается, XR Device Simulator выключен,
-/// поэтому меню можно нажать лучом контроллера или мышью.
+/// поэтому меню можно нажать лучом контроллера или мышью. После выбора режима
+/// показывается обучающий видеоролик, а по его окончании (или по кнопке
+/// «Пропустить») запускается этап S01.
 /// </summary>
 [DefaultExecutionOrder(-50)]
 public class GameModeController : MonoBehaviour
@@ -26,13 +28,14 @@ public class GameModeController : MonoBehaviour
     [SerializeField] private DesktopPlayerController _desktopPlayer;
     [SerializeField] private DesktopInteractor _desktopInteractor;
     [SerializeField] private XRUIInputModule _uiInput;
+    [SerializeField] private IntroVideoController _introVideo;
 
     public GameMode Mode { get; private set; } = GameMode.NotSelected;
     public bool HasSelectedMode => Mode != GameMode.NotSelected;
 
     public void Configure(StageManager stages, Canvas menuCanvas, GameObject simulator,
         GameObject[] xrObjects, XRInputModalityManager modality, DesktopPlayerController desktopPlayer,
-        DesktopInteractor desktopInteractor, XRUIInputModule uiInput)
+        DesktopInteractor desktopInteractor, XRUIInputModule uiInput, IntroVideoController introVideo)
     {
         _stages = stages;
         _menuCanvas = menuCanvas;
@@ -42,6 +45,7 @@ public class GameModeController : MonoBehaviour
         _desktopPlayer = desktopPlayer;
         _desktopInteractor = desktopInteractor;
         _uiInput = uiInput;
+        _introVideo = introVideo;
     }
 
     private void Awake()
@@ -53,6 +57,7 @@ public class GameModeController : MonoBehaviour
         if (_simulator != null) _simulator.SetActive(false);
         if (_desktopPlayer != null) _desktopPlayer.enabled = false;
         if (_desktopInteractor != null) _desktopInteractor.enabled = false;
+        if (_introVideo != null) _introVideo.gameObject.SetActive(false);
 
         if (_uiInput != null)
         {
@@ -106,7 +111,26 @@ public class GameModeController : MonoBehaviour
             ? "[GameMode] Выбран режим VR-контроллеров (XR Device Simulator включён)."
             : "[GameMode] Выбран режим ПК: WASD, обзор — ПКМ, взаимодействие — ЛКМ.", this);
 
-        if (_stages != null) _stages.GoTo(0);
-        else Debug.LogError("[GameMode] Не назначен StageManager", this);
+        if (_introVideo != null)
+        {
+            Debug.Log("[GameMode] Показан обучающий видеоролик перед стартом сценария.", this);
+            _introVideo.Play(BeginScenario);
+        }
+        else
+        {
+            BeginScenario();
+        }
+    }
+
+    private void BeginScenario()
+    {
+        if (_stages != null)
+        {
+            _stages.GoTo(0);
+        }
+        else
+        {
+            Debug.LogError("[GameMode] Не назначен StageManager", this);
+        }
     }
 }

@@ -14,7 +14,9 @@
      включается **XR Device Simulator**;
    - **Обычное управление с ПК** — ходьба с клавиатуры и взаимодействие мышью, без шлема.
 
-Сценарий начинается с S01 только после выбора режима. До этого `ScenarioControls` не переключает этапы.
+Сразу после выбора режима, ещё до старта сценария, перед игроком открывается экран с обучающим
+видеороликом (`Screen_Video`). Его можно досмотреть до конца или нажать «Пропустить»; после этого
+запускается этап S01. До выбора режима `ScenarioControls` не переключает этапы.
 
 ### Режим ПК
 
@@ -53,6 +55,7 @@
 - OpenXR **1.18.1**
 - XR Plug-in Management **4.7.0**
 - Input System, uGUI, TextMeshPro
+- Video (`com.unity.modules.video`) — показ обучающего ролика через `VideoPlayer` в `RenderTexture`
 - Render pipeline: **URP**
 
 Сэмплы XRI лежат в `Assets/Samples/XR Interaction Toolkit/3.7.0`:
@@ -72,6 +75,9 @@
 - Подсвеченные объекты — цель текущего этапа.
 - Реплики помощника дублируются субтитрами над роботом и озвучиваются: голос идёт одновременно с текстом, а следующая реплика не появляется, пока не закончится записанная озвучка.
 - На фоне постоянно играет тихая приглушённая музыка (Low Pass, громкость 0,16, зациклено).
+- Экран робота показывает эмоции: нейтральное лицо в покое, улыбку на верный ответ, хмурые брови
+  на ошибку, задумчивость и любопытство в подходящих репликах.
+- Обучающий ролик после выбора режима пропускается кнопкой «Пропустить» (луч контроллера или мышь).
 - Журнал и схема — на левой стене, индикаторы — над верстаком.
 
 ## 4. Сценарий
@@ -102,15 +108,20 @@ Assets/
     Art/
       Fonts/        FA_UI, FA_Title (TMP + исходные TTF с кириллицей)
       Models/Assistant/
-                    SM_AssistantRobot.fbx (модель робота с анимациями),
-                    AC_AssistantRobot.controller (зацикленный idle)
+                    SM_AssistantRobot.fbx (модель Neuro_Guide из NeuroBots_1),
+                    Animations/Anim_Idle_1/Yes_1/No_1/Thinking_1/Curious_1/
+                    Surprised_1/Delight_1/Laugh_1.anim,
+                    AC_AssistantRobot.controller (idle + реакции)
+      Shaders/      NeuroScreen.shader (Neuro/Animated Screen — экран эмоций)
       Textures/Assistant/
-                    T_AssistantRobot_BaseColor/Normal/Metallic/Roughness,
-                    T_AssistantRobot_MetallicSmoothness
+                    T_AssistantRobot_Albedo/Normal/Emission/MetallicSmoothness
+                    (стиль Aqua Laboratory из NeuroBots_1),
+                    T_AssistantRobot_ScreenEmotions (атлас эмоций 4×4)
     Materials Library/
       M_*           Wood, Metal, Accent, Danger, Button, Highlight, а также
                     текстурированные M_Wood_Textured, M_Crate, M_Gear, M_Lever,
-                    M_Rope, M_Ceiling, M_AssistantRobot
+                    M_Rope, M_Ceiling, M_AssistantRobot (синий корпус),
+                    M_AssistantRobot_Screen (экран эмоций)
     External Assets/
       Workshop1/    workshop.fbx, lever.fbx, woodbox.fbx, manipulator.fbx,
                     Real Rope.fbx, их текстуры и OriginalSampleScene.unity
@@ -119,6 +130,9 @@ Assets/
                     AV_S01_L01.wav … AV_S06_END.wav
       Music/        AV_Music_Workshop.mp3 — тихий зацикленный фон
       SFX/          эффекты исходов
+    Video/
+      AV_Onboarding.webm          обучающий ролик (из sampleproject-main)
+      RT_VideoTutorial.renderTexture  цель вывода VideoPlayer (1280×720)
     Data/
       Lines/        Lines_09 — все реплики помощника
       Stages/       Stage_S01…S06
@@ -132,11 +146,12 @@ Assets/
       Interactables/SM_ItemLeverNear, SM_ItemLeverFar, SM_ItemGearSmallBig,
                     SM_ItemGearBigSmall, SM_ItemPulley2, SM_ItemLoad
       UI/           Screen_Base, Button_Option, Panel_Value, Screen_Indicator,
-                    Screen_Journal, Screen_Question, Screen_Result
+                    Screen_Journal, Screen_Question, Screen_Result, Screen_Video
     Scenes/         Main_Stage2…Main_Stage5
     Scripts/
       Core/         StageManager, StageData, StageFlow, ScenarioControls, LineLibrary
-      Assistant/    AssistantController, Billboard
+      Assistant/    AssistantController, Billboard, NeuroScreenEmotion,
+                    NeuroAnimationEmotion
       Audio/        BackgroundMusic (тихий зацикленный фон с Low Pass)
       Highlight/    HighlightRegistry, HighlightTarget
       Interaction/  InteractionBus/Event/Relay, FilteredSocket, SocketRelay,
@@ -144,7 +159,8 @@ Assets/
       Mechanics/    LiftMechanic, LoadMover, GearSpinner, MechanismAnimator,
                     MechanismData, OutcomePlayer, JournalService, …
       Player/       GameModeController, DesktopPlayerController, DesktopInteractor
-      UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen, …
+      UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen,
+                    IntroVideoController, …
       Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
                     AssistantAssets, ImportedAssetInspector, ImportedPreview, ScenePreview,
                     StageManagerEditor
@@ -171,7 +187,12 @@ Assets/
   выбора режима в меню.
 - `GameModeController` — стартовое меню и переключение режимов. В режиме ПК выключает
   `XR Device Simulator`, XR-контроллеры и locomotion, включает `DesktopPlayerController`
-  и `DesktopInteractor`. В VR-режиме оставляет XR-контроллеры и симулятор.
+  и `DesktopInteractor`. В VR-режиме оставляет XR-контроллеры и симулятор. После выбора режима
+  запускает `IntroVideoController.Play(BeginScenario)`, а `StageManager.GoTo(0)` (S01) вызывает
+  только по окончании или пропуске ролика.
+- `IntroVideoController` — экран `Screen_Video`: ставит его перед игроком (`ScreenPlacer`),
+  запускает `VideoPlayer` в `RenderTexture`, ловит `loopPointReached` и кнопку «Пропустить».
+  Если ролик не назначен или воспроизведение не началось, экран сам закрывается и сценарий стартует.
 - `DesktopPlayerController` — ходьба от первого лица на `CharacterController` из XR Origin:
   `WASD`, `Shift`, `Space`, обзор по ПКМ, `Esc` для курсора.
 - `DesktopInteractor` — клики мышью по мировым объектам: деталь отправляется в ближайший
@@ -179,7 +200,10 @@ Assets/
 - `SlidingDrawer` — плавное открытие/закрытие ящика верстака; внутри лежат инструменты и детали.
 - `GearSpinner` / `MechanismAnimator` — вращение шестерён и шкива во время испытания;
   направление и скорость зависят от передаточного отношения и исхода.
-- `AssistantController` — проигрывает реплики из `LineLibrary`, показывает субтитры, умеет `IsBusy`.
+- `AssistantController` — проигрывает реплики из `LineLibrary`, показывает субтитры, умеет `IsBusy`;
+  перед каждой репликой запускает триггер реакции робота (`ReactionForLine`), а при сбросе возвращает `Idle`.
+- `NeuroScreenEmotion` — эмоция экрана робота (атлас 4×4, `MaterialPropertyBlock`); `NeuroAnimationEmotion` —
+  `StateMachineBehaviour` на состояниях `AC_AssistantRobot`, переключает эмоцию при входе в состояние.
 - `HighlightRegistry` / `HighlightTarget` — включает и снимает подсветку по ID.
 - `InteractionBus` — все действия объектов приходят сюда с ID; `StageManager` и механики подписаны на события.
 - `LiftMechanic` — ключевая механика: слоты, детали, расчёт `F/s/v`, исход, индикаторы, вибрация.
@@ -207,12 +231,15 @@ Assets/
 
 Чтобы изменить баланс, правьте `k` у деталей и лимиты в `Task_*`; код менять не нужно.
 
-### 7.1. Робот, озвучка и фоновый трек
+### 7.1. Робот, озвучка, обучающий ролик и фоновый трек
 
-- **Модель робота** — `Art/Models/Assistant/SM_AssistantRobot.fbx` (модель и текстуры из `stylized-robot-low-poly-game-ready`). Материал `M_AssistantRobot` использует BaseColor, Normal и собранную из Metallic + Roughness карту MetallicSmoothness.
-- **Анимация** — клип `Armature|idol` зациклен (`loopTime` + `loopPose`) через контроллер `AC_AssistantRobot.controller`; `Animator` стоит на модели внутри префаба `Assistant`.
+- **Модель робота** — `Art/Models/Assistant/SM_AssistantRobot.fbx`, модель Neuro_Guide и анимации из `NeuroBots_1.unitypackage`. Текстуры стиля Aqua Laboratory (`T_AssistantRobot_Albedo/Normal/Emission/MetallicSmoothness`) дают голубовато-бирюзовую основу, поверх которой материал `M_AssistantRobot` задаёт синий оттенок (`_BaseColor` ≈ 0,55 / 0,72 / 1) и синее свечение (`_EmissionColor`). Масштаб подобран под рост 1,95 м, модель смотрит вдоль +Z (лицом к игроку).
+- **Экран эмоций** — отдельный рендерер `Monitor_low` с материалом `M_AssistantRobot_Screen`: шейдер `Neuro/Animated Screen` (`Art/Shaders/NeuroScreen.shader`) и атлас 4×4 `T_AssistantRobot_ScreenEmotions`. Эмоцию переключает `NeuroScreenEmotion` (на корне модели) через `MaterialPropertyBlock`; на старте — `Neutral`.
+- **Анимации** — в `Art/Models/Assistant/Animations/` лежат 8 клипов из NeuroBots_1: `Anim_Idle_1` (зациклен, `loopTime`) и реакции `Anim_Yes_1`, `Anim_No_1`, `Anim_Thinking_1`, `Anim_Curious_1`, `Anim_Surprised_1`, `Anim_Delight_1`, `Anim_Laugh_1`. Контроллер `AC_AssistantRobot.controller` (Generic, `Animator` на корне модели над `Rig_Neuro`) содержит состояние `Idle` по умолчанию и по состоянию на каждую реакцию с триггером-именем; из любого состояния работает `AnyState`-переход, обратно в `Idle` — по окончании клипа. На состояниях висит `NeuroAnimationEmotion`: `Idle` → `Neutral`, `Yes` → `Happy`, `No` → `Angry`, `Thinking` → `Thinking`, `Curious` → `Curious`, `Surprised` → `Surprised`, `Delight` → `Excited`, `Laugh` → `Laugh`.
+- **Реакции в сценарии** — `AssistantController.ReactionForLine`: `*_OK` → `Yes`, `*_FAIL` → `No`, `S01_L01` → `Curious`, `S04_L02` → `Thinking`, `S06_END` → `Delight`; остальные реплики идут под `Idle`. Триггер срабатывает одновременно с началом реплики, через 0,92 длительности клипа робот возвращается в `Idle` и нейтральное лицо.
 - **Озвучка** — полная запись `Audio/Voices/AV_Robot_Full.mp3` нарезается в `AV_<ID>.wav` (по одному клипу на реплику) скриптом `AssistantAssets.PrepareVoiceClips()`. Границы реплик заданы в `AssistantAssets.VoiceSpecs`; при замене записи удалите сгенерированные `AV_S*.wav` и `Library/AssistantVoiceSegments.txt`, затем пересоберите проект (`Tools/VR Workshop/Build All`). `ProjectDataBuilder` подставляет клипы в `Lines_09.asset`.
 - **Синхронизация** — `AssistantController` показывает текст и запускает клип одновременно, затем ждёт окончания клипа (и паузы `pauseAfter`), и только после этого появляется следующая реплика.
+- **Обучающий ролик** — `Video/AV_Onboarding.webm` из `sampleproject-main` (`Assets/MRTemplateAssets/Videos/OnboardingVideoMRT.webm`): 1280×720, 24 к/с, 22,46 с, без звуковой дорожки. Префаб `Prefabs/UI/Screen_Video` (Canvas World Space, масштаб 0.001, `ScreenPlacer`, `TrackedDeviceGraphicRaycaster` + `GraphicRaycaster`) содержит `VideoPlayer` (режим `RenderTexture`, цель `RT_VideoTutorial.renderTexture` 1280×720, `playOnAwake = false`), `RawImage` с этой RenderTexture и кнопку `ui_video_skip` «Пропустить». Ролик показывается после нажатия «3D с контроллерами» или «Обычное управление с ПК», когда меню уже скрыто, а управление выбранного режима включено; по `loopPointReached` или нажатию кнопки `IntroVideoController` закрывает экран и вызывает `GameModeController.BeginScenario()` → `StageManager.GoTo(0)`. Если ролика нет или воспроизведение не пошло, экран закрывается сам через 3 с страховки.
 - **Фон** — объект `BackgroundMusic` в сцене: `AudioSource` с `AV_Music_Workshop.mp3` (loop, 2D, громкость 0.16) и `AudioLowPassFilter` (срез 1000 Гц). `BackgroundMusic` плавно поднимает громкость за 1.5 с и играет постоянно, не прерываясь при переходах этапов и рестарте.
 
 ### 7.2. Как добавить или изменить вопрос
@@ -264,9 +291,13 @@ Unity.exe -batchmode -nographics -quit `
   -logFile validate.log
 ```
 
-Валидатор, помимо ссылок, UI и механик, проверяет Animator робота с зацикленным клипом,
-наличие озвучки у всех 26 реплик, а также фоновую музыку (loop, громкость не выше 0,25,
-Low Pass не выше 1500 Гц).
+Валидатор, помимо ссылок, UI и механик, проверяет модель робота из NeuroBots_1 (материал тела
+с текстурой, картами нормалей и свечения и синим оттенком, отдельный экран `Monitor_low` с шейдером
+`Neuro/Animated Screen` и атласом эмоций, компонент `NeuroScreenEmotion`), `Animator` с зацикленным
+`Anim_Idle_1` в состоянии по умолчанию и всеми семью клипами реакций с триггерами, наличие озвучки
+у всех 26 реплик, фоновую музыку (loop, громкость не выше 0,25, Low Pass не выше 1500 Гц), а также
+обучающий ролик: префаб `Screen_Video`, `VideoPlayer` с `AV_Onboarding.webm` 1280×720 в `RenderTexture`,
+`RawImage`, кнопку `ui_video_skip` и то, что `GameModeController` запускает ролик до `_stages.GoTo(0)`.
 
 Контрольные кадры (запускать без `-nographics`, иначе RenderTexture не создаётся):
 
@@ -281,9 +312,12 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 `ScenePreview.Capture` сохраняет общий вид сцены и крупный план верстака
 (дополнительно в Temp пишутся виды левой и правой стены, рычагов и крана),
 `ScenePreview.CaptureUi` — экран вопроса с реальными текстами на расстоянии 1,5 м.
-Последняя проверка build45 + validate45: 4 сцены, 0 ошибок и 0 предупреждений,
-в каждой сцене 304 коллайдера (275 из них `MeshCollider`). Контрольные кадры сняты без
-красного тонирования (в `CaptureUi` включён только Canvas вопроса). Копии кадров лежат
+Последняя проверка после замены робота и добавления видео: 4 сцены, 0 ошибок и 0 предупреждений,
+в каждой сцене 304 коллайдера (275 из них `MeshCollider`). Ролик проверяется в Play Mode без
+`-nographics` (в `-nographics` `VideoPlayer` не выводит кадры): после выбора режима он играет
+в `RenderTexture`, кнопка «Пропустить» нажимается через `EventSystem`/`GraphicRaycaster`,
+после чего стартует S01; `Animator` робота без Avatar (Generic) проигрывает `Idle` и реакции,
+эмоции экрана меняются (`Neutral` → `Happy`/`Angry`/`Curious`). Копии контрольных кадров лежат
 в репозитории.
 
 ![Общий вид мастерской](Docs/preview.png)
@@ -292,7 +326,9 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 
 ![Экран вопроса](Docs/preview_ui.png)
 
-![Робот-помощник в мастерской](Docs/preview_robot.png)
+![Робот-помощник из NeuroBots_1 в мастерской](Docs/preview_robot.png)
+
+![Обучающий ролик после выбора режима](Docs/preview_video.png)
 
 ## 9. Соответствие приёмке этапов 2–5
 
@@ -338,13 +374,22 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 - [x] Журнал, три индикатора, схема принципа, вопрос-гипотеза, итоговый экран.
 
 ### Доработки: робот, озвучка, музыка
-- [x] Модель помощника заменена на `SM_AssistantRobot.fbx` из `stylized-robot-low-poly-game-ready`;
-      применены текстуры BaseColor / Normal / Metallic / Roughness, материал `M_AssistantRobot`.
-- [x] Встроенная анимация `Armature|idol` зациклена через `AC_AssistantRobot.controller`.
 - [x] 26 реплик озвучены: клипы `AV_<ID>.wav` назначены в `Lines_09`, текст и голос идут
       одновременно, следующая реплика ждёт окончания озвучки.
 - [x] Фоновая композиция `AV_Music_Workshop.mp3` играет по кругу, тихо (0,16) и приглушённо
       (`AudioLowPassFilter`, 1000 Гц).
+
+### Доработки: робот из NeuroBots_1 и обучающий ролик
+- [x] Модель помощника заменена на `SM_AssistantRobot.fbx` (Neuro_Guide) из `NeuroBots_1.unitypackage`;
+      текстуры стиля Aqua Laboratory, материал `M_AssistantRobot` с синим оттенком и свечением.
+- [x] Статичная (idle) анимация `Anim_Idle_1` зациклена, добавлены подходящие реакции из того же
+      пакета: `Yes`, `No`, `Thinking`, `Curious`, `Surprised`, `Delight`, `Laugh` с триггерами в
+      `AC_AssistantRobot.controller`; робот реагирует на успех, ошибку и ключевые реплики.
+- [x] Экран лица `Monitor_low` использует шейдер `Neuro/Animated Screen` и атлас эмоций 4×4;
+      эмоции меняются вместе с состояниями анимации (`NeuroScreenEmotion` + `NeuroAnimationEmotion`).
+- [x] Обучающий ролик `AV_Onboarding.webm` из `sampleproject-main` вставлен после выбора режима
+      «с компьютера / с очков»: `Screen_Video` с `VideoPlayer` → `RenderTexture`, кнопка
+      «Пропустить», автозапуск S01 по окончании ролика; работает лучом и мышью.
 
 ## 10. Отладочные инструменты
 
@@ -375,6 +420,9 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
   `OriginalSampleScene.unity` оставлена как исходный референс. Неиспользуемые
   материалы `M_Floor`, `M_Wall`, `M_Metal_Textured` удалены. XRI-сэмплы остаются
   в стандартной `Assets/Samples` (их создаёт Package Manager).
+- Обучающий ролик взят из `sampleproject-main` как есть: он на английском языке (надписи
+  «Pinch to grab virtual objects near & far» и т.п.), 22,5 с, без звуковой дорожки; другого
+  обучающего видео в исходном архиве нет. Субтитры/озвучка на русском остаются у реплик робота.
 - В `Questions_09` три варианта ответа; четвёртый слот `Button_Option` в префабе
   есть, но скрывается в runtime, пока в ассете меньше четырёх вариантов.
 - Экраны — отдельные префабы по композиции `Screen_Base`, не Unity prefab variants.

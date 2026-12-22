@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using TMPro;
 using Unity.XR.CoreUtils;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -70,6 +73,7 @@ public static class ProjectValidator
         ValidateHighlights(roots);
         ValidateEnvironment(roots, all);
         ValidateGameModes(roots);
+        ValidateIntroVideo(roots);
         ValidateMotionAndCollisions(roots, all);
         ValidateAudioAndAssistant(roots);
 
@@ -160,6 +164,8 @@ public static class ProjectValidator
             Errors.Add("AssistantController: не назначен текст субтитров");
         if (assistantSerialized.FindProperty("_audioSource").objectReferenceValue == null)
             Errors.Add("AssistantController: не назначен AudioSource");
+        if (assistantSerialized.FindProperty("_animator").objectReferenceValue == null)
+            Errors.Add("AssistantController: не назначен Animator робота для реакций");
     }
 
     private static void ValidateAudioAndAssistant(GameObject[] roots)
@@ -174,27 +180,103 @@ public static class ProjectValidator
             }
             else
             {
-                if (animator.runtimeAnimatorController == null)
+                var controller = animator.runtimeAnimatorController as AnimatorController;
+                if (controller == null)
                 {
-                    Errors.Add("Assistant: у Animator не назначен контроллер анимации idle");
+                    Errors.Add("Assistant: у Animator не назначен контроллер анимации AC_AssistantRobot");
                 }
                 else
                 {
-                    var idleClip = animator.runtimeAnimatorController.animationClips.FirstOrDefault();
+                    var clips = controller.animationClips.Where(c => c != null).ToArray();
+                    var idleClip = clips.FirstOrDefault(c => c.name == AssistantAssets.IdleClipName)
+                                   ?? controller.layers.FirstOrDefault()?.stateMachine?.defaultState?.motion as AnimationClip;
                     if (idleClip == null)
+                    {
                         Errors.Add("Assistant: контроллер анимации без клипа idle");
-                    else if (!AnimationUtility.GetAnimationClipSettings(idleClip).loopTime)
-                        Errors.Add("Assistant: анимация idle не зациклена (loopTime = false)");
+                    }
+                    else
+                    {
+                        if (!AnimationUtility.GetAnimationClipSettings(idleClip).loopTime)
+                            Errors.Add("Assistant: анимация idle не зациклена (loopTime = false)");
+                        var defaultState = controller.layers.FirstOrDefault()?.stateMachine?.defaultState;
+                        if (defaultState == null || defaultState.motion != idleClip)
+                            Errors.Add("Assistant: состояние Idle не является состоянием по умолчанию");
+                    }
+
+                    // Реакции из NeuroBots_1: клип и триггер должны присутствовать для каждой роли.
+                    foreach (var spec in AssistantAssets.ReactionStates)
+                    {
+                        string clipName = Path.GetFileNameWithoutExtension(spec.clipFile);
+                        if (!clips.Any(c => c.name == clipName))
+                            Errors.Add($"Assistant: в контроллере нет клипа реакции '{clipName}'");
+                        if (!controller.parameters.Any(p => p.name == spec.trigger))
+                            Errors.Add($"Assistant: в контроллере нет триггера '{spec.trigger}'");
+                    }
+                    if (clips.Length < 1 + AssistantAssets.ReactionStates.Length)
+                        Errors.Add($"Assistant: в контроллере {clips.Length} клипов, ожидалось не меньше {1 + AssistantAssets.ReactionStates.Length}");
                 }
+
                 var renderers = animator.GetComponentsInChildren<Renderer>(true);
                 if (renderers.Length == 0)
                     Errors.Add("Assistant: модель робота без Renderer");
-                bool hasTexturedMaterial = renderers.Any(r =>
-                    r.sharedMaterial != null &&
-                    r.sharedMaterial.HasProperty("_BaseMap") &&
-                    r.sharedMaterial.GetTexture("_BaseMap") != null);
-                if (!hasTexturedMaterial)
-                    Errors.Add("Assistant: у модели робота не назначена основная текстура");
+
+                var bodyRenderers = renderers.Where(r => r.name != AssistantAssets.ScreenRendererName).ToArray();
+                if (bodyRenderers.Length == 0)
+                    Errors.Add("Assistant: у модели робота нет рендереров тела");
+                foreach (var renderer in bodyRenderers)
+                {
+                    if (renderer.sharedMaterial == null)
+                    {
+                        Errors.Add($"Assistant/{renderer.name}: не назначен материал тела");
+                        continue;
+                    }
+                    if (renderer.sharedMaterial.name != "M_AssistantRobot")
+                        Errors.Add($"Assistant/{renderer.name}: материал '{renderer.sharedMaterial.name}', ожидался M_AssistantRobot");
+                }
+
+                var bodyMaterial = bodyRenderers.Select(r => r.sharedMaterial).FirstOrDefault(m => m != null);
+                if (bodyMaterial == null)
+                {
+                    Errors.Add("Assistant: у модели робота не назначен материал тела");
+                }
+                else
+                {
+                    if (!bodyMaterial.HasProperty("_BaseMap") || bodyMaterial.GetTexture("_BaseMap") == null)
+                        Errors.Add("Assistant: у материала робота не назначена основная текстура");
+                    if (!bodyMaterial.HasProperty("_BumpMap") || bodyMaterial.GetTexture("_BumpMap") == null)
+                        Errors.Add("Assistant: у материала робота не назначена карта нормалей");
+                    if (!bodyMaterial.HasProperty("_EmissionMap") || bodyMaterial.GetTexture("_EmissionMap") == null)
+                        Errors.Add("Assistant: у материала робота не назначена карта свечения");
+                    if (bodyMaterial.HasProperty("_BaseColor"))
+                    {
+                        var tint = bodyMaterial.GetColor("_BaseColor");
+                        if (tint.b <= tint.r + 0.1f || tint.b <= tint.g)
+                            Errors.Add($"Assistant: цвет робота не синий (BaseColor {tint})");
+                    }
+                }
+
+                // Экран лица из NeuroBots_1: отдельный рендерер Monitor_low с шейдером эмоций.
+                var screenRenderer = renderers.FirstOrDefault(r => r.name == AssistantAssets.ScreenRendererName);
+                if (screenRenderer == null)
+                {
+                    Errors.Add($"Assistant: не найден экран лица {AssistantAssets.ScreenRendererName}");
+                }
+                else
+                {
+                    var screenMaterial = screenRenderer.sharedMaterial;
+                    if (screenMaterial == null || screenMaterial.shader == null ||
+                        screenMaterial.shader.name != AssistantAssets.ScreenShaderName)
+                        Errors.Add("Assistant: экран лица не использует шейдер Neuro/Animated Screen");
+                    else if (screenMaterial.GetTexture("_BaseMap") == null ||
+                             !screenMaterial.GetTexture("_BaseMap").name.Contains("ScreenEmotions"))
+                        Errors.Add("Assistant: на экран лица не назначен атлас эмоций T_AssistantRobot_ScreenEmotions");
+                }
+
+                var screenEmotion = assistant.GetComponentInChildren<NeuroScreenEmotion>(true);
+                if (screenEmotion == null)
+                    Errors.Add("Assistant: нет компонента NeuroScreenEmotion (эмоции экрана)");
+                else if (screenEmotion.ScreenRenderer == null)
+                    Errors.Add("Assistant: NeuroScreenEmotion без рендерера экрана");
             }
         }
 
@@ -624,9 +706,31 @@ public static class ProjectValidator
             Check(so, "_desktopPlayer", "GameModeController");
             Check(so, "_desktopInteractor", "GameModeController");
             Check(so, "_uiInput", "GameModeController");
+            Check(so, "_introVideo", "GameModeController");
             var xrObjects = so.FindProperty("_xrObjects");
             if (xrObjects == null || xrObjects.arraySize < 3)
                 Errors.Add("GameModeController: не назначены XR-контроллеры и locomotion");
+
+            // Сценарий должен запускаться только после ролика: GoTo(0) — внутри BeginScenario,
+            // который передаётся колбэком в IntroVideoController.Play.
+            var script = AssetDatabase.FindAssets("GameModeController t:MonoScript")
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Select(AssetDatabase.LoadAssetAtPath<MonoScript>)
+                .FirstOrDefault(m => m != null && m.GetClass() == typeof(GameModeController));
+            if (script == null)
+            {
+                Errors.Add("GameModeController: не найден исходный файл");
+            }
+            else
+            {
+                string source = File.ReadAllText(AssetDatabase.GetAssetPath(script));
+                int play = source.IndexOf("_introVideo.Play(BeginScenario)", StringComparison.Ordinal);
+                int goTo = source.IndexOf("_stages.GoTo(0)", StringComparison.Ordinal);
+                if (play < 0)
+                    Errors.Add("GameModeController: ролик не запускается перед стартом сценария");
+                if (goTo >= 0 && goTo < play)
+                    Errors.Add("GameModeController: сценарий запускается до показа ролика");
+            }
         }
 
         var menu = roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
@@ -661,6 +765,115 @@ public static class ProjectValidator
         if (!roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
                 .Any(t => t.name == "XR Device Simulator"))
             Errors.Add("Нет XR Device Simulator");
+    }
+
+    private static void ValidateIntroVideo(GameObject[] roots)
+    {
+        var clip = AssetDatabase.LoadAssetAtPath<VideoClip>(AssistantAssets.VideoPath);
+        if (clip == null)
+        {
+            Errors.Add($"Не найден обучающий ролик: {AssistantAssets.VideoPath}");
+        }
+        else
+        {
+            if (clip.width < 1280 || clip.height < 720)
+                Errors.Add($"Обучающий ролик: разрешение {clip.width}×{clip.height}, ожидалось не меньше 1280×720");
+            if (clip.length < 10f)
+                Errors.Add($"Обучающий ролик: длительность {clip.length:0.0} с, ожидался полноценный ролик");
+        }
+
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BuilderPaths.UIPrefabs + "/Screen_Video.prefab");
+        if (prefab == null)
+        {
+            Errors.Add("Нет префаба Screen_Video");
+        }
+        else
+        {
+            CheckCanvasScale(prefab, "Screen_Video");
+            foreach (var required in new[]
+                     {
+                         typeof(Canvas), typeof(CanvasGroup), typeof(IntroVideoController), typeof(ScreenPlacer),
+                         typeof(TrackedDeviceGraphicRaycaster), typeof(GraphicRaycaster)
+                     })
+                if (prefab.GetComponent(required) == null)
+                    Errors.Add($"Screen_Video: нет компонента {required.Name}");
+
+            var raycaster = prefab.GetComponent<TrackedDeviceGraphicRaycaster>();
+            if (raycaster != null && raycaster.blockingMask.value != ~0)
+                Errors.Add("Screen_Video: Blocking Mask не All");
+
+            var controller = prefab.GetComponent<IntroVideoController>();
+            if (controller != null)
+            {
+                var controllerSo = new SerializedObject(controller);
+                Check(controllerSo, "_videoPlayer", "IntroVideoController");
+                Check(controllerSo, "_videoImage", "IntroVideoController");
+                Check(controllerSo, "_skipButton", "IntroVideoController");
+            }
+
+            var player = prefab.GetComponent<VideoPlayer>();
+            if (player == null)
+            {
+                Errors.Add("Screen_Video: нет VideoPlayer");
+            }
+            else
+            {
+                if (player.playOnAwake) Errors.Add("Screen_Video: playOnAwake должен быть выключен");
+                if (player.source != VideoSource.VideoClip || player.clip == null)
+                    Errors.Add("Screen_Video: не назначен VideoClip обучающего ролика");
+                if (player.renderMode != VideoRenderMode.RenderTexture || player.targetTexture == null)
+                    Errors.Add("Screen_Video: ролик не выводится в RenderTexture");
+                else if (player.targetTexture.width != 1280 || player.targetTexture.height != 720)
+                    Errors.Add($"Screen_Video: RenderTexture {player.targetTexture.width}×{player.targetTexture.height}, ожидалось 1280×720");
+            }
+
+            var raw = prefab.GetComponentInChildren<RawImage>(true);
+            if (raw == null || raw.texture == null)
+                Errors.Add("Screen_Video: RawImage без RenderTexture для показа ролика");
+
+            var skip = prefab.transform.Find("ui_video_skip");
+            if (skip == null)
+            {
+                Errors.Add("Screen_Video: нет кнопки ui_video_skip");
+            }
+            else
+            {
+                var button = skip.GetComponent<Button>();
+                var rect = skip.GetComponent<RectTransform>();
+                if (button == null) Errors.Add("Screen_Video/ui_video_skip: нет Button");
+                else if (button.targetGraphic == null) Errors.Add("Screen_Video/ui_video_skip: не задан Target Graphic");
+                if (rect != null && rect.rect.height < 90f)
+                    Errors.Add($"Screen_Video/ui_video_skip: кнопка {rect.rect.height} px ниже 90");
+            }
+
+            foreach (var text in prefab.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (text.font == null) Errors.Add($"Screen_Video/{text.name}: не назначен TMP-шрифт");
+                if (text.name == "Title" && text.fontSize < 48f)
+                    Errors.Add($"Screen_Video/{text.name}: заголовок {text.fontSize} px меньше 48");
+            }
+        }
+
+        var intro = FindOne<IntroVideoController>(roots, "IntroVideoController");
+        if (intro != null)
+        {
+            if (PrefabUtility.GetPrefabInstanceStatus(intro.gameObject) != PrefabInstanceStatus.Connected)
+                Errors.Add("Screen_Video: экран не является prefab instance");
+            if (intro.Player == null || intro.Player.clip == null)
+                Errors.Add("Screen_Video: в сцене не назначен ролик");
+            var group = intro.GetComponent<CanvasGroup>();
+            if (group == null || !group.blocksRaycasts)
+                Errors.Add("Screen_Video: CanvasGroup не пропускает клики по кнопке «Пропустить»");
+        }
+
+        var mode = FindOne<GameModeController>(roots, "GameModeController");
+        if (mode != null)
+        {
+            var so = new SerializedObject(mode);
+            var inline = so.FindProperty("_introVideo");
+            if (inline != null && inline.objectReferenceValue == null)
+                Errors.Add("GameModeController: не назначен IntroVideoController");
+        }
     }
 
     private static void ValidateMotionAndCollisions(GameObject[] roots, Transform[] all)

@@ -8,23 +8,62 @@ using UnityEditor.Animations;
 using UnityEngine;
 
 /// <summary>
-/// Подготовка ассетов робота-помощника: модель, текстуры, зацикленная анимация idle,
-/// нарезка полной озвучки на реплики и настройка фоновой музыки.
+/// Подготовка ассетов робота-помощника: модель, текстуры, анимации (idle + реакции),
+/// нарезка голоса робота из режима в отдельные WAV-фоны и фоновая музыка.
 /// </summary>
 public static class AssistantAssets
 {
     public const string ModelPath = BuilderPaths.Art + "/Models/Assistant/SM_AssistantRobot.fbx";
-    public const string BaseColorPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_BaseColor.png";
-    public const string MetallicPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_Metallic.png";
+    public const string AnimationDir = BuilderPaths.Art + "/Models/Assistant/Animations";
+    public const string IdleClipPath = AnimationDir + "/Anim_Idle_1.anim";
+    public const string IdleClipName = "Anim_Idle_1";
+    public const string BaseColorPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_Albedo.png";
     public const string NormalPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_Normal.png";
-    public const string RoughnessPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_Roughness.png";
+    public const string EmissionPath = BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_Emission.png";
     public const string MetallicSmoothnessPath =
         BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_MetallicSmoothness.png";
+    public const string ScreenEmotionPath =
+        BuilderPaths.Art + "/Textures/Assistant/T_AssistantRobot_ScreenEmotions.png";
+    public const string ScreenShaderName = "Neuro/Animated Screen";
+    public const string ScreenMaterialPath = BuilderPaths.Materials + "/M_AssistantRobot_Screen.mat";
     public const string ControllerPath = BuilderPaths.Art + "/Models/Assistant/AC_AssistantRobot.controller";
+    public const string VideoPath = BuilderPaths.Ress + "/Video/AV_Onboarding.webm";
+    public const string RenderTexturePath = BuilderPaths.Ress + "/Video/RT_VideoTutorial.renderTexture";
     public const string VoiceFullPath = BuilderPaths.Ress + "/Audio/Voices/AV_Robot_Full.mp3";
     public const string MusicPath = BuilderPaths.Ress + "/Audio/Music/AV_Music_Workshop.mp3";
-    public const string IdleClipSuffix = "|idol";
     public const float RobotHeight = 1.95f;
+    public const string ScreenRendererName = "Monitor_low";
+
+    // Нейтральная ячейка атласа 4×4 (как в исходном материале M_Neuro_ScreenEmotions).
+    public static readonly Vector2 ScreenUVCenter = new Vector2(0.500035f, 0.50681f);
+    public const float ScreenUVSpan = 0.99191f;
+
+    public struct ReactionState
+    {
+        public string trigger;
+        public string clipFile;
+        public NeuroScreenEmotion.Emotion emotion;
+
+        public ReactionState(string trigger, string clipFile, NeuroScreenEmotion.Emotion emotion)
+        {
+            this.trigger = trigger;
+            this.clipFile = clipFile;
+            this.emotion = emotion;
+        }
+    }
+
+    // Реакции робота из NeuroBots_1 (Anim_*_1): запускаются триггерами из AssistantController
+    // и возвращаются в idle по окончании клипа.
+    public static readonly ReactionState[] ReactionStates =
+    {
+        new("Yes", "Anim_Yes_1.anim", NeuroScreenEmotion.Emotion.Happy),
+        new("No", "Anim_No_1.anim", NeuroScreenEmotion.Emotion.Angry),
+        new("Thinking", "Anim_Thinking_1.anim", NeuroScreenEmotion.Emotion.Thinking),
+        new("Curious", "Anim_Curious_1.anim", NeuroScreenEmotion.Emotion.Curious),
+        new("Surprised", "Anim_Surprised_1.anim", NeuroScreenEmotion.Emotion.Surprised),
+        new("Delight", "Anim_Delight_1.anim", NeuroScreenEmotion.Emotion.Excited),
+        new("Laugh", "Anim_Laugh_1.anim", NeuroScreenEmotion.Emotion.Laugh)
+    };
 
     private struct VoiceSpec
     {
@@ -41,7 +80,7 @@ public static class AssistantAssets
     }
 
     // Границы реплик в полной записи AV_Robot_Full.mp3 (секунды).
-    // Порядок совпадает с порядком реплик в ProjectDataBuilder.CreateLines().
+    // Спецификация совпадает с вызовами Line() в ProjectDataBuilder.CreateLines().
     private static readonly VoiceSpec[] VoiceSpecs =
     {
         new("S01_L01", 0.080f, 5.510f),
@@ -75,23 +114,28 @@ public static class AssistantAssets
     public static void PrepareAll()
     {
         BuilderPaths.EnsureFolder(BuilderPaths.Art + "/Models/Assistant");
+        BuilderPaths.EnsureFolder(AnimationDir);
         BuilderPaths.EnsureFolder(BuilderPaths.Art + "/Textures/Assistant");
+        BuilderPaths.EnsureFolder(BuilderPaths.Ress + "/Video");
         PrepareVoiceClips();
         PrepareMusic();
         PrepareRobotTextures();
         PrepareRobotModel();
-        EnsureIdleController();
+        PrepareRobotClips();
+        EnsureAssistantController();
     }
 
     public static string VoiceClipPath(string lineId) =>
         BuilderPaths.Ress + "/Audio/Voices/AV_" + lineId + ".wav";
 
-    public static RuntimeAnimatorController EnsureIdleController()
+    public static string ReactionClipPath(string clipFile) => AnimationDir + "/" + clipFile;
+
+    public static RuntimeAnimatorController EnsureAssistantController()
     {
-        var clip = LoadIdleClip();
-        if (clip == null)
+        var idle = AssetDatabase.LoadAssetAtPath<AnimationClip>(IdleClipPath);
+        if (idle == null)
         {
-            Debug.LogError("[AssistantAssets] В модели робота не найдена анимация idle/idol");
+            Debug.LogError($"[AssistantAssets] Не найден клип idle робота: {IdleClipPath}");
             return null;
         }
 
@@ -99,25 +143,78 @@ public static class AssistantAssets
             AssetDatabase.DeleteAsset(ControllerPath);
 
         var controller = AnimatorController.CreateAnimatorControllerAtPath(ControllerPath);
-        controller.AddMotion(clip);
+        controller.AddMotion(idle);
+        var root = controller.layers[0].stateMachine;
+        var idleState = root.defaultState;
+        if (idleState != null)
+        {
+            idleState.name = "Idle";
+            SetStateEmotion(idleState, NeuroScreenEmotion.Emotion.Neutral);
+        }
+
+        foreach (var spec in ReactionStates)
+        {
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(ReactionClipPath(spec.clipFile));
+            if (clip == null)
+            {
+                Debug.LogError($"[AssistantAssets] Не найден клип реакции: {spec.clipFile}");
+                continue;
+            }
+
+            controller.AddParameter(spec.trigger, AnimatorControllerParameterType.Trigger);
+            var state = root.AddState(spec.trigger);
+            state.motion = clip;
+
+            var enter = root.AddAnyStateTransition(state);
+            enter.hasExitTime = false;
+            enter.hasFixedDuration = true;
+            enter.duration = 0.15f;
+            enter.exitTime = 0f;
+            enter.canTransitionToSelf = false;
+            enter.AddCondition(AnimatorConditionMode.If, 0f, spec.trigger);
+
+            if (idleState != null)
+            {
+                var back = state.AddTransition(idleState);
+                back.hasExitTime = true;
+                back.exitTime = 0.92f;
+                back.hasFixedDuration = true;
+                back.duration = 0.25f;
+            }
+
+            SetStateEmotion(state, spec.emotion);
+        }
+
         EditorUtility.SetDirty(controller);
         AssetDatabase.SaveAssets();
         return controller;
     }
 
-    private static AnimationClip LoadIdleClip()
+    private static void SetStateEmotion(AnimatorState state, NeuroScreenEmotion.Emotion emotion)
     {
-        AnimationClip fallback = null;
-        foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(ModelPath))
-        {
-            if (asset is not AnimationClip clip) continue;
-            if (clip.name.StartsWith("__preview__", StringComparison.Ordinal)) continue;
-            if (clip.name.EndsWith(IdleClipSuffix, StringComparison.OrdinalIgnoreCase) ||
-                clip.name.Equals("idol", StringComparison.OrdinalIgnoreCase))
-                return clip;
-            if (fallback == null) fallback = clip;
-        }
-        return fallback;
+        var behaviour = state.AddStateMachineBehaviour<NeuroAnimationEmotion>();
+        behaviour.emotion = emotion;
+        EditorUtility.SetDirty(behaviour);
+        EditorUtility.SetDirty(state);
+    }
+
+    private static void PrepareRobotClips()
+    {
+        SetClipLoop(AssetDatabase.LoadAssetAtPath<AnimationClip>(IdleClipPath), true);
+        foreach (var spec in ReactionStates)
+            SetClipLoop(AssetDatabase.LoadAssetAtPath<AnimationClip>(ReactionClipPath(spec.clipFile)), false);
+        AssetDatabase.SaveAssets();
+    }
+
+    private static void SetClipLoop(AnimationClip clip, bool loop)
+    {
+        if (clip == null) return;
+        var settings = AnimationUtility.GetAnimationClipSettings(clip);
+        if (settings.loopTime == loop) return;
+        settings.loopTime = loop;
+        settings.loopBlend = loop;
+        AnimationUtility.SetAnimationClipSettings(clip, settings);
+        EditorUtility.SetDirty(clip);
     }
 
     // ------------------------------------------------------------------ модель
@@ -127,7 +224,7 @@ public static class AssistantAssets
         var importer = AssetImporter.GetAtPath(ModelPath) as ModelImporter;
         if (importer == null)
         {
-            Debug.LogError($"[AssistantAssets] Не найдена модель робота: {ModelPath}");
+            Debug.LogError($"[AssistantAssets] Не найден импортер модели робота: {ModelPath}");
             return;
         }
 
@@ -140,7 +237,6 @@ public static class AssistantAssets
         if (!importer.importAnimation) { importer.importAnimation = true; changed = true; }
         if (importer.importCameras) { importer.importCameras = false; changed = true; }
         if (importer.importLights) { importer.importLights = false; changed = true; }
-        if (importer.importBlendShapes) { importer.importBlendShapes = false; changed = true; }
         if (importer.materialImportMode != ModelImporterMaterialImportMode.None)
         {
             importer.materialImportMode = ModelImporterMaterialImportMode.None;
@@ -151,53 +247,29 @@ public static class AssistantAssets
             importer.meshCompression = ModelImporterMeshCompression.Off;
             changed = true;
         }
-
-        var clips = importer.clipAnimations.Length > 0
-            ? importer.clipAnimations
-            : importer.defaultClipAnimations;
-        foreach (var clip in clips)
-        {
-            bool isIdle = clip.name.EndsWith(IdleClipSuffix, StringComparison.OrdinalIgnoreCase) ||
-                          clip.name.Equals("idol", StringComparison.OrdinalIgnoreCase);
-            if (!isIdle) continue;
-            if (!clip.loopTime || !clip.loopPose)
-            {
-                clip.loopTime = true;
-                clip.loopPose = true;
-                changed = true;
-            }
-        }
-        if (changed)
-        {
-            importer.clipAnimations = clips;
-            importer.SaveAndReimport();
-        }
+        if (changed) importer.SaveAndReimport();
     }
 
     // ---------------------------------------------------------------- текстуры
 
     private static void PrepareRobotTextures()
     {
+        // Стиль Aqua Laboratory (синий) из NeuroBots_1: Albedo, Normal, Emission и MetallicSmoothness.
         ConfigureTexture(BaseColorPath, true, TextureImporterType.Default, 2048, false);
         ConfigureTexture(NormalPath, false, TextureImporterType.NormalMap, 2048, false);
-        ConfigureTexture(MetallicPath, false, TextureImporterType.Default, 2048, true);
-        ConfigureTexture(RoughnessPath, false, TextureImporterType.Default, 2048, true);
-
-        CreateMetallicSmoothnessTexture();
+        ConfigureTexture(EmissionPath, true, TextureImporterType.Default, 1024, false);
         ConfigureTexture(MetallicSmoothnessPath, false, TextureImporterType.Default, 2048, false);
-
-        // Исходные metallic/roughness после сборки общей карты читать не нужно.
-        ConfigureTexture(MetallicPath, false, TextureImporterType.Default, 2048, false);
-        ConfigureTexture(RoughnessPath, false, TextureImporterType.Default, 2048, false);
+        // Атлас эмоций экрана 4×4: нужен Clamp, чтобы билинейная фильтрация не задевала соседние лица.
+        ConfigureTexture(ScreenEmotionPath, true, TextureImporterType.Default, 2048, false, TextureWrapMode.Clamp);
     }
 
     private static void ConfigureTexture(string path, bool sRGB, TextureImporterType type, int maxSize,
-        bool readable)
+        bool readable, TextureWrapMode wrapMode = TextureWrapMode.Clamp)
     {
         var importer = AssetImporter.GetAtPath(path) as TextureImporter;
         if (importer == null)
         {
-            Debug.LogError($"[AssistantAssets] Не найдена текстура: {path}");
+            Debug.LogError($"[AssistantAssets] Не найден импортер текстуры: {path}");
             return;
         }
 
@@ -212,79 +284,22 @@ public static class AssistantAssets
         }
         if (importer.isReadable != readable) { importer.isReadable = readable; changed = true; }
         if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; changed = true; }
-        if (importer.wrapMode != TextureWrapMode.Clamp)
+        if (importer.wrapMode != wrapMode)
         {
-            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.wrapMode = wrapMode;
             changed = true;
         }
         if (changed) importer.SaveAndReimport();
     }
 
-    private static void CreateMetallicSmoothnessTexture()
-    {
-        var metallic = AssetDatabase.LoadAssetAtPath<Texture2D>(MetallicPath);
-        var roughness = AssetDatabase.LoadAssetAtPath<Texture2D>(RoughnessPath);
-        if (metallic == null || roughness == null)
-        {
-            Debug.LogError("[AssistantAssets] Не удалось загрузить metallic/roughness для карты робота");
-            return;
-        }
-
-        int width = metallic.width;
-        int height = metallic.height;
-        Color32[] metalPixels;
-        Color32[] roughPixels;
-        try
-        {
-            metalPixels = metallic.GetPixels32();
-            roughPixels = roughness.GetPixels32();
-        }
-        catch (Exception ex)
-        {
-            Debug.LogError($"[AssistantAssets] Не удалось прочитать текстуры робота: {ex.Message}");
-            return;
-        }
-
-        bool sameSize = roughness.width == width && roughness.height == height;
-        var pixels = new Color32[width * height];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            byte m = metalPixels[i].r;
-            byte smoothness;
-            if (sameSize)
-            {
-                smoothness = (byte)(255 - roughPixels[i].r);
-            }
-            else
-            {
-                int x = i % width;
-                int y = i / width;
-                var r = roughness.GetPixelBilinear((x + 0.5f) / width, (y + 0.5f) / height);
-                smoothness = (byte)Mathf.Clamp(Mathf.RoundToInt((1f - r.grayscale) * 255f), 0, 255);
-            }
-            pixels[i] = new Color32(m, 0, 0, smoothness);
-        }
-
-        var combined = new Texture2D(width, height, TextureFormat.RGBA32, false);
-        combined.SetPixels32(pixels);
-        combined.Apply();
-        var png = combined.EncodeToPNG();
-        UnityEngine.Object.DestroyImmediate(combined);
-
-        string fullPath = Path.GetFullPath(MetallicSmoothnessPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath) ?? ".");
-        File.WriteAllBytes(fullPath, png);
-        AssetDatabase.ImportAsset(MetallicSmoothnessPath, ImportAssetOptions.ForceUpdate);
-    }
-
-    // ------------------------------------------------------------------- звук
+    // ------------------------------------------------------------------- фоны
 
     public static void PrepareVoiceClips()
     {
         var full = AssetDatabase.LoadAssetAtPath<AudioClip>(VoiceFullPath);
         if (full == null)
         {
-            Debug.LogError($"[AssistantAssets] Не найдена полная озвучка: {VoiceFullPath}");
+            Debug.LogError($"[AssistantAssets] Не найдена полная запись голоса: {VoiceFullPath}");
             return;
         }
 
@@ -306,7 +321,7 @@ public static class AssistantAssets
             full = AssetDatabase.LoadAssetAtPath<AudioClip>(VoiceFullPath);
             if (full == null)
             {
-                Debug.LogError("[AssistantAssets] Не удалось загрузить полную озвучку после импорта");
+                Debug.LogError("[AssistantAssets] Не удалось загрузить полную запись после импорта");
                 return;
             }
 
@@ -316,7 +331,7 @@ public static class AssistantAssets
             var data = new float[totalSamples * channels];
             if (!full.GetData(data, 0))
             {
-                Debug.LogError("[AssistantAssets] AudioClip.GetData не вернул данные озвучки");
+                Debug.LogError("[AssistantAssets] AudioClip.GetData не вернул данные записи");
                 return;
             }
 
@@ -352,13 +367,13 @@ public static class AssistantAssets
             foreach (var spec in VoiceSpecs)
                 ConfigureVoiceClipImporter(VoiceClipPath(spec.id));
             AssetDatabase.SaveAssets();
-            Debug.Log($"[AssistantAssets] Нарезано реплик озвучки: {VoiceSpecs.Length}");
+            Debug.Log($"[AssistantAssets] Нарезаны реплики голоса: {VoiceSpecs.Length}");
         }
 
         foreach (var spec in VoiceSpecs)
         {
             if (AssetDatabase.LoadAssetAtPath<AudioClip>(VoiceClipPath(spec.id)) == null)
-                Debug.LogError($"[AssistantAssets] Не импортирована озвучка: {VoiceClipPath(spec.id)}");
+                Debug.LogError($"[AssistantAssets] Не сгенерирована реплика: {VoiceClipPath(spec.id)}");
         }
     }
 
@@ -441,7 +456,7 @@ public static class AssistantAssets
         var importer = AssetImporter.GetAtPath(MusicPath) as AudioImporter;
         if (importer == null)
         {
-            Debug.LogError($"[AssistantAssets] Не найдена фоновая музыка: {MusicPath}");
+            Debug.LogError($"[AssistantAssets] Не найден импортер фоновой музыки: {MusicPath}");
             return;
         }
 

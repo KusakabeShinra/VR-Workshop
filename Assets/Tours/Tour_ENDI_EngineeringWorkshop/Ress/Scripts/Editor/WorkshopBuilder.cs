@@ -11,6 +11,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -51,6 +52,7 @@ public static class WorkshopBuilder
         public Material Rope;
         public Material Ceiling;
         public Material AssistantRobot;
+        public Material AssistantRobotScreen;
     }
 
     private sealed class ScreenRefs
@@ -58,6 +60,7 @@ public static class WorkshopBuilder
         public QuestionScreen Question;
         public JournalScreen Journal;
         public ResultScreen Result;
+        public IntroVideoController Video;
         public TMP_Text Effort;
         public TMP_Text Path;
         public TMP_Text Speed;
@@ -171,10 +174,57 @@ public static class WorkshopBuilder
                 BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_BaseColor.png",
                 new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f),
             AssistantRobot = BuilderPaths.GetOrCreateTexturedMaterial("M_AssistantRobot",
-                AssistantAssets.BaseColorPath, Color.white, 1f, 1f)
+                AssistantAssets.BaseColorPath, Color.white, 1f, 1f),
+            AssistantRobotScreen = GetOrCreateAssistantScreenMaterial()
         };
         ConfigureAssistantRobotMaterial(materials.AssistantRobot);
         return materials;
+    }
+
+    private static Material GetOrCreateAssistantScreenMaterial()
+    {
+        var shader = Shader.Find(AssistantAssets.ScreenShaderName) ?? Shader.Find("Universal Render Pipeline/Unlit");
+        var material = AssetDatabase.LoadAssetAtPath<Material>(AssistantAssets.ScreenMaterialPath);
+        if (material == null)
+        {
+            material = new Material(shader) { name = "M_AssistantRobot_Screen" };
+            AssetDatabase.CreateAsset(material, AssistantAssets.ScreenMaterialPath);
+        }
+        else if (shader != null && material.shader != shader)
+        {
+            material.shader = shader;
+        }
+
+        var atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.ScreenEmotionPath);
+        if (atlas != null)
+        {
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", atlas);
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", atlas);
+        }
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+        if (material.HasProperty("_Color")) material.SetColor("_Color", Color.white);
+        if (material.HasProperty("_ScreenState")) material.SetVector("_ScreenState", new Vector4(1f, 1f, 0f, 0f));
+
+        // Нейтральное лицо (ячейка 0 атласа 4×4) — значение по умолчанию до срабатывания
+        // NeuroScreenEmotion; совпадает с расчётом AtlasTransform.
+        float scope = 0.25f * 0.99f / AssistantAssets.ScreenUVSpan;
+        var center = AssistantAssets.ScreenUVCenter;
+        var scale = new Vector2(scope, scope);
+        var offset = new Vector2(0.5f * 0.25f - center.x * scope, 3.5f * 0.25f - center.y * scope);
+        foreach (var property in new[] { "_BaseMap", "_MainTex" })
+        {
+            if (!material.HasProperty(property)) continue;
+            material.SetTextureScale(property, scale);
+            material.SetTextureOffset(property, offset);
+        }
+        if (material.HasProperty("_EyeLayout"))
+        {
+            var layout = new Vector4(0.3710f, 0.94f, 0.5016f, 0f);
+            material.SetVector("_EyeLayout", layout);
+        }
+
+        EditorUtility.SetDirty(material);
+        return material;
     }
 
     private static void ConfigureAssistantRobotMaterial(Material material)
@@ -182,10 +232,14 @@ public static class WorkshopBuilder
         if (material == null) return;
         var baseColor = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.BaseColorPath);
         var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.NormalPath);
+        var emission = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.EmissionPath);
         var metallicSmoothness = AssetDatabase.LoadAssetAtPath<Texture2D>(AssistantAssets.MetallicSmoothnessPath);
 
+        // Синий оттенок поверх голубой текстуры стиля Aqua Laboratory из NeuroBots_1.
+        var blueTint = new Color(0.55f, 0.72f, 1f, 1f);
         if (material.HasProperty("_BaseMap") && baseColor != null) material.SetTexture("_BaseMap", baseColor);
-        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", Color.white);
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", blueTint);
+        if (material.HasProperty("_Color")) material.SetColor("_Color", blueTint);
 
         if (material.HasProperty("_BumpMap") && normal != null)
         {
@@ -200,8 +254,16 @@ public static class WorkshopBuilder
             material.SetFloat("_Metallic", 1f);
             material.SetFloat("_Smoothness", 1f);
             material.SetFloat("_GlossMapScale", 1f);
-            material.SetFloat("_WorkflowMode", 0f);
+            material.SetFloat("_WorkflowMode", 1f);
             material.EnableKeyword("_METALLICSPECGLOSSMAP");
+        }
+
+        if (material.HasProperty("_EmissionMap") && emission != null)
+        {
+            material.SetTexture("_EmissionMap", emission);
+            if (material.HasProperty("_EmissionColor"))
+                material.SetColor("_EmissionColor", new Color(0.22f, 0.5f, 1f, 1f));
+            material.EnableKeyword("_EMISSION");
         }
 
         EditorUtility.SetDirty(material);
@@ -221,14 +283,16 @@ public static class WorkshopBuilder
         audio.maxDistance = 20f;
 
         float subtitleHeight = 2.2f;
+        Animator animator = null;
         var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(AssistantAssets.ModelPath);
         if (modelAsset != null)
         {
             var model = Object.Instantiate(modelAsset, root.transform);
             model.name = "SM_AssistantRobot";
             model.transform.localPosition = Vector3.zero;
-            // Модель смотрит вдоль локальной +X; разворачиваем лицом по forward помощника.
-            model.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            // Модель Neuro_Guide из NeuroBots_1 уже смотрит вперёд: экран (Monitor_low) и кнопка
+            // смещены вдоль локальной +Z, поэтому поворот не требуется.
+            model.transform.localRotation = Quaternion.identity;
             model.transform.localScale = Vector3.one;
 
             RemoveImportedLightsAndCameras(model);
@@ -242,17 +306,50 @@ public static class WorkshopBuilder
             bounds = GetImportedBounds(model);
             model.transform.localPosition += new Vector3(-bounds.center.x, -bounds.min.y, -bounds.center.z);
 
-            var animator = model.GetComponent<Animator>();
+            // Дорожки клипов Anim_*_1 начинаются с пути Rig_Neuro/... от корня FBX,
+            // поэтому Animator должен стоять на корне модели (над Rig_Neuro).
+            animator = model.GetComponent<Animator>();
             if (animator == null) animator = model.AddComponent<Animator>();
             var avatar = AssetDatabase.LoadAllAssetsAtPath(AssistantAssets.ModelPath)
                 .OfType<Avatar>().FirstOrDefault();
             if (avatar != null) animator.avatar = avatar;
-            animator.runtimeAnimatorController = AssistantAssets.EnsureIdleController();
+            animator.runtimeAnimatorController = AssistantAssets.EnsureAssistantController();
             animator.applyRootMotion = false;
             animator.updateMode = AnimatorUpdateMode.Normal;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            ApplyMaterial(model, _materials.AssistantRobot);
+            // Телу робота — синий стиль Aqua Laboratory, экрану лица — атлас эмоций 4×4.
+            Renderer screenRenderer = null;
+            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer.name == AssistantAssets.ScreenRendererName ||
+                    renderer.name.StartsWith("Monitor", StringComparison.OrdinalIgnoreCase))
+                {
+                    screenRenderer = renderer;
+                    if (_materials.AssistantRobotScreen != null)
+                        renderer.sharedMaterial = _materials.AssistantRobotScreen;
+                    continue;
+                }
+
+                int count = Mathf.Max(1, renderer.sharedMaterials.Length);
+                var materials = new Material[count];
+                for (int i = 0; i < count; i++) materials[i] = _materials.AssistantRobot;
+                renderer.sharedMaterials = materials;
+            }
+
+            if (screenRenderer == null)
+            {
+                Debug.LogError($"[WorkshopBuilder] У модели робота не найден экран {AssistantAssets.ScreenRendererName}");
+            }
+            else
+            {
+                // Эмоции экрана переключаются NeuroAnimationEmotion на состояниях Animator:
+                // Neutral в idle, Happy/Yes на успех, Angry/No на ошибку, Thinking/Curious и т.д.
+                var screen = model.AddComponent<NeuroScreenEmotion>();
+                screen.Configure(screenRenderer, AssistantAssets.ScreenUVCenter, AssistantAssets.ScreenUVSpan);
+                screen.SetEmotionImmediate(NeuroScreenEmotion.Emotion.Neutral);
+            }
+
             subtitleHeight = AssistantAssets.RobotHeight + 0.25f;
         }
         else
@@ -271,7 +368,7 @@ public static class WorkshopBuilder
             TextAlignmentOptions.Left);
 
         var controller = root.AddComponent<AssistantController>();
-        controller.Configure(ProjectDataBuilder.LineLibrary, subtitle, audio);
+        controller.Configure(ProjectDataBuilder.LineLibrary, subtitle, audio, animator);
 
         return BuilderPaths.CreatePrefab(root, AssistantPrefabPath);
     }
@@ -538,6 +635,8 @@ public static class WorkshopBuilder
 
         var screensRoot = new GameObject("Screens").transform;
         ScreenRefs screenRefs = CreateScreens(screensRoot, outcomes, journal, stats);
+        IntroVideoController introVideo = screenRefs.Video;
+        if (introVideo != null) introVideo.gameObject.SetActive(false);
         MenuRefs menu = CreateStartMenu(screensRoot);
 
         var desktopPlayer = rig.Origin.AddComponent<DesktopPlayerController>();
@@ -551,7 +650,7 @@ public static class WorkshopBuilder
         var gameMode = systemsRoot.AddComponent<GameModeController>();
         gameMode.Configure(stageManager, menu.Canvas, rig.Simulator,
             new[] { rig.LeftController, rig.RightController, rig.Locomotion }, rig.Modality,
-            desktopPlayer, desktopInteractor, rig.UiInput);
+            desktopPlayer, desktopInteractor, rig.UiInput, introVideo);
         UnityEventTools.AddPersistentListener(menu.VrButton.onClick, gameMode.SelectVr);
         UnityEventTools.AddPersistentListener(menu.DesktopButton.onClick, gameMode.SelectDesktop);
 
@@ -1240,8 +1339,99 @@ public static class WorkshopBuilder
         CreateScheme(root);
         refs.Question = CreateQuestionScreen(root, outcomes);
         refs.Result = CreateResultScreen(root, stats);
+        refs.Video = CreateVideoScreen(root);
         ConfigureScreenCanvases();
         return refs;
+    }
+
+    private static RenderTexture EnsureVideoRenderTexture()
+    {
+        string path = AssistantAssets.RenderTexturePath;
+        var rt = AssetDatabase.LoadAssetAtPath<RenderTexture>(path);
+        if (rt == null)
+        {
+            rt = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32)
+            {
+                name = "RT_VideoTutorial",
+                useMipMap = false,
+                autoGenerateMips = false,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            AssetDatabase.CreateAsset(rt, path);
+            return rt;
+        }
+
+        if (rt.width != 1280 || rt.height != 720)
+        {
+            rt.Release();
+            rt.width = 1280;
+            rt.height = 720;
+            EditorUtility.SetDirty(rt);
+        }
+        return rt;
+    }
+
+    private static IntroVideoController CreateVideoScreen(Transform root)
+    {
+        const string prefabName = "Screen_Video";
+        var canvas = BuilderPaths.CreateCanvas(prefabName, root, new Vector2(1280f, 920f), 0.001f);
+        var go = canvas.gameObject;
+        var placer = go.AddComponent<ScreenPlacer>();
+        var videoController = go.AddComponent<IntroVideoController>();
+        go.transform.position = new Vector3(0f, 1.55f, 0f);
+        go.transform.rotation = Quaternion.identity;
+
+        BuilderPaths.CreatePanel(canvas.transform, "Backdrop", new Vector2(1280f, 920f), Vector2.zero,
+            new Color(0.012f, 0.03f, 0.05f, 0.98f));
+        BuilderPaths.CreatePanel(canvas.transform, "TopLine", new Vector2(1220f, 5f), new Vector2(0f, 452f),
+            new Color(0.3f, 0.75f, 1f, 0.9f));
+        BuilderPaths.CreatePanel(canvas.transform, "BottomLine", new Vector2(1220f, 5f), new Vector2(0f, -452f),
+            new Color(0.3f, 0.75f, 1f, 0.9f));
+        BuilderPaths.CreateText(canvas.transform, "Title", "Обучающий ролик", new Vector2(0f, 405f),
+            new Vector2(1160f, 70f), 48f, new Color(0.5f, 0.88f, 1f));
+        BuilderPaths.CreatePanel(canvas.transform, "VideoFrame", new Vector2(1140f, 650f), new Vector2(0f, 45f),
+            new Color(0.02f, 0.03f, 0.04f, 1f));
+
+        var videoGo = new GameObject("Video", typeof(RectTransform), typeof(RawImage));
+        videoGo.transform.SetParent(canvas.transform, false);
+        var videoRect = videoGo.GetComponent<RectTransform>();
+        videoRect.sizeDelta = new Vector2(1120f, 630f);
+        videoRect.anchoredPosition = new Vector2(0f, 45f);
+        var raw = videoGo.GetComponent<RawImage>();
+        raw.raycastTarget = false;
+        raw.color = Color.white;
+
+        var renderTexture = EnsureVideoRenderTexture();
+        raw.texture = renderTexture;
+
+        var clip = AssetDatabase.LoadAssetAtPath<VideoClip>(AssistantAssets.VideoPath);
+        if (clip == null)
+            Debug.LogError($"[WorkshopBuilder] Не найден обучающий ролик: {AssistantAssets.VideoPath}");
+
+        var player = go.AddComponent<VideoPlayer>();
+        player.playOnAwake = false;
+        player.waitForFirstFrame = true;
+        player.isLooping = false;
+        player.source = VideoSource.VideoClip;
+        player.clip = clip;
+        player.renderMode = VideoRenderMode.RenderTexture;
+        player.targetTexture = renderTexture;
+        player.aspectRatio = VideoAspectRatio.NoScaling;
+        player.audioOutputMode = VideoAudioOutputMode.None;
+        player.skipOnDrop = true;
+
+        BuilderPaths.CreateText(canvas.transform, "Hint",
+            "Посмотрите ролик или нажмите «Пропустить», чтобы сразу начать работу.",
+            new Vector2(0f, -300f), new Vector2(1160f, 40f), 28f, new Color(0.65f, 0.75f, 0.85f));
+
+        var skip = BuilderPaths.CreateButton(canvas.transform, "ui_video_skip", "Пропустить",
+            new Vector2(0f, -392f), new Vector2(420f, 96f), new Color(0.12f, 0.4f, 0.6f), 40f);
+
+        videoController.Configure(player, raw, skip, placer);
+
+        var instance = SaveScreenPrefab(go, prefabName);
+        return instance.GetComponent<IntroVideoController>();
     }
 
     private static MenuRefs CreateStartMenu(Transform root)

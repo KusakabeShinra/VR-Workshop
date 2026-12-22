@@ -9,6 +9,7 @@ public class AssistantController : MonoBehaviour
     [SerializeField] private LineLibrary _library;
     [SerializeField] private TMP_Text _subtitleText;
     [SerializeField] private AudioSource _audioSource;
+    [SerializeField] private Animator _animator;
     [SerializeField] private float _charsPerSecond = 16f;
     [SerializeField] private float _minLineDuration = 1.5f;
 
@@ -25,11 +26,50 @@ public class AssistantController : MonoBehaviour
 
     public bool HasLine(string id) => _library != null && _library.Contains(id);
 
-    public void Configure(LineLibrary library, TMP_Text subtitleText, AudioSource audioSource)
+    public void Configure(LineLibrary library, TMP_Text subtitleText, AudioSource audioSource,
+        Animator animator = null)
     {
         _library = library;
         _subtitleText = subtitleText;
         _audioSource = audioSource;
+        _animator = animator;
+    }
+
+    /// <summary>Триггер анимации-реакции для реплики (или null, если реплика идёт под idle).</summary>
+    public static string ReactionForLine(string lineId)
+    {
+        if (string.IsNullOrEmpty(lineId)) return null;
+        if (lineId.EndsWith("_OK", StringComparison.Ordinal)) return "Yes";
+        if (lineId.EndsWith("_FAIL", StringComparison.Ordinal)) return "No";
+        return lineId switch
+        {
+            "S01_L01" => "Curious",
+            "S04_L02" => "Thinking",
+            "S06_END" => "Delight",
+            _ => null
+        };
+    }
+
+    private void PlayReaction(string lineId)
+    {
+        string trigger = ReactionForLine(lineId);
+        if (trigger == null || _animator == null || !_animator.isActiveAndEnabled) return;
+        foreach (var parameter in _animator.parameters)
+        {
+            if (parameter.type != AnimatorControllerParameterType.Trigger || parameter.name != trigger) continue;
+            _animator.SetTrigger(trigger);
+            return;
+        }
+    }
+
+    private void ResetReactions()
+    {
+        if (_animator == null || !_animator.isActiveAndEnabled) return;
+        foreach (var parameter in _animator.parameters)
+            if (parameter.type == AnimatorControllerParameterType.Trigger)
+                _animator.ResetTrigger(parameter.name);
+        int idleHash = Animator.StringToHash("Idle");
+        if (_animator.HasState(0, idleHash)) _animator.Play(idleHash, 0, 0f);
     }
 
     public void Say(string lineId)
@@ -62,6 +102,7 @@ public class AssistantController : MonoBehaviour
         _worker = null;
         if (_audioSource != null) _audioSource.Stop();
         if (_subtitleText != null) _subtitleText.text = string.Empty;
+        ResetReactions();
         IsSpeaking = false;
     }
 
@@ -78,6 +119,7 @@ public class AssistantController : MonoBehaviour
 
             IsSpeaking = true;
             if (_subtitleText != null) _subtitleText.text = line.text;
+            PlayReaction(id);
             LineStarted?.Invoke(id);
 
             float duration;

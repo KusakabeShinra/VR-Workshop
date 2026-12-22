@@ -87,12 +87,15 @@ public static class BuilderPaths
         EnsureFolder(Scenes);
         EnsureFolder(Art + "/Models");
         EnsureFolder(Art + "/Models/Assistant");
+        EnsureFolder(Art + "/Models/Assistant/Animations");
+        EnsureFolder(Art + "/Shaders");
         EnsureFolder(Art + "/Textures");
         EnsureFolder(Art + "/Textures/Assistant");
         EnsureFolder(Scripts + "/Audio");
         EnsureFolder(Materials);
         EnsureFolder(ExternalAssets);
         EnsureFolder(Fonts);
+        EnsureFolder(Ress + "/Video");
         EnsureFolder(Ress + "/Audio/Music");
         EnsureFolder(Ress + "/Audio/SFX");
         EnsureFolder(Ress + "/Audio/Voices");
