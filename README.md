@@ -35,8 +35,10 @@
 
 ### VR-режим в редакторе
 
-В режиме «3D с контроллерами» работает **XR Device Simulator** (клавиша `R` переключает режим мыши,
-`\` — захват/освобождение курсора). Полная подсказка есть в панели симулятора в Play Mode.
+В режиме «3D с контроллерами» в редакторе без подключённой гарнитуры включается **XR Device Simulator**
+(клавиша `R` переключает режим мыши, `\` — захват/освобождение курсора). Полная подсказка есть в панели
+симулятора в Play Mode. Если гарнитура активна (и всегда в сборке) симулятор не включается — работают
+OpenXR и реальные контроллеры.
 
 | Действие | Клавиша |
 | --- | --- |
@@ -53,7 +55,10 @@
 - Unity **6000.2.6f2**
 - XR Interaction Toolkit **3.7.0**
 - OpenXR **1.18.1**
-- XR Plug-in Management **4.7.0**
+- XR Plug-in Management **4.7.0** — для Standalone назначен OpenXR loader и включены профили
+  взаимодействия Oculus Touch, Meta Quest Touch Plus/Pro, Valve Index, HTC Vive, HP Reverb G2,
+  Microsoft Motion Controller, KHR Simple, Hand Interaction, Hand Common Poses и Palm Pose
+  (настраивается `XrProjectSetup.Apply()`, он вызывается из `BuildAll`)
 - Input System, uGUI, TextMeshPro
 - Video (`com.unity.modules.video`) — показ обучающего ролика через `VideoPlayer` в `RenderTexture`
 - Render pipeline: **URP**
@@ -69,6 +74,12 @@
 - **Нажать кнопку или UI** — луч и `Trigger`.
 - **Положить деталь в гнездо** — отпустить её над слотом `socket_slot_1..3`.
 - **Запустить испытание** — нажать кнопку `btn_test` перед верстаком.
+
+Настройка XR хранится в `Assets/XR` (`XRGeneralSettingsPerBuildTarget.asset`,
+`Settings/OpenXR Package Settings.asset`, `Loaders/OpenXRLoader.asset`) и воспроизводимо
+пересоздаётся `XrProjectSetup.Apply()`. Предметы и кнопки лежат на слое `Items`, поэтому в
+`WorkshopBuilder` маски дальнего (`CurveInteractionCaster`) и ближнего (`SphereInteractionCaster`)
+захватов `NearFarInteractor` включают `Default + UI + Items` (без этого контроллеры не видели предметы).
 
 Подсказки:
 
@@ -162,9 +173,10 @@ Assets/
       UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen,
                     IntroVideoController, …
       Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
-                    AssistantAssets, ImportedAssetInspector, ImportedPreview, ScenePreview,
-                    StageManagerEditor
+                    AssistantAssets, XrProjectSetup, ImportedAssetInspector, ImportedPreview,
+                    ScenePreview, StageManagerEditor
   Samples/XR Interaction Toolkit/3.7.0/
+  XR/               XRGeneralSettingsPerBuildTarget, OpenXR Package Settings, Loaders/OpenXRLoader
 ```
 
 Таблица взаимодействий с ID и событиями: `Docs/interactions.md`.
@@ -187,9 +199,11 @@ Assets/
   выбора режима в меню.
 - `GameModeController` — стартовое меню и переключение режимов. В режиме ПК выключает
   `XR Device Simulator`, XR-контроллеры и locomotion, включает `DesktopPlayerController`
-  и `DesktopInteractor`. В VR-режиме оставляет XR-контроллеры и симулятор. После выбора режима
-  запускает `IntroVideoController.Play(BeginScenario)`, а `StageManager.GoTo(0)` (S01) вызывает
-  только по окончании или пропуске ролика.
+  и `DesktopInteractor`. В VR-режиме оставляет XR-контроллеры и включает `XR Device Simulator`
+  только в редакторе и только когда гарнитура не активна (`XRSettings.isDeviceActive == false`);
+  в сборке с OpenXR работают реальные контроллеры. После выбора режима запускает
+  `IntroVideoController.Play(BeginScenario)`, а `StageManager.GoTo(0)` (S01) вызывает только по
+  окончании или пропуске ролика.
 - `IntroVideoController` — экран `Screen_Video`: ставит его перед игроком (`ScreenPlacer`),
   запускает `VideoPlayer` в `RenderTexture`, ловит `loopPointReached` и кнопку «Пропустить».
   Если ролик не назначен или воспроизведение не началось, экран сам закрывается и сценарий стартует.
@@ -238,6 +252,7 @@ Assets/
 - **Анимации** — в `Art/Models/Assistant/Animations/` лежат 8 клипов из NeuroBots_1: `Anim_Idle_1` (зациклен, `loopTime`) и реакции `Anim_Yes_1`, `Anim_No_1`, `Anim_Thinking_1`, `Anim_Curious_1`, `Anim_Surprised_1`, `Anim_Delight_1`, `Anim_Laugh_1`. Контроллер `AC_AssistantRobot.controller` (Generic, `Animator` на корне модели над `Rig_Neuro`) содержит состояние `Idle` по умолчанию и по состоянию на каждую реакцию с триггером-именем; из любого состояния работает `AnyState`-переход, обратно в `Idle` — по окончании клипа. На состояниях висит `NeuroAnimationEmotion`: `Idle` → `Neutral`, `Yes` → `Happy`, `No` → `Angry`, `Thinking` → `Thinking`, `Curious` → `Curious`, `Surprised` → `Surprised`, `Delight` → `Excited`, `Laugh` → `Laugh`.
 - **Реакции в сценарии** — `AssistantController.ReactionForLine`: `*_OK` → `Yes`, `*_FAIL` → `No`, `S01_L01` → `Curious`, `S04_L02` → `Thinking`, `S06_END` → `Delight`; остальные реплики идут под `Idle`. Триггер срабатывает одновременно с началом реплики, через 0,92 длительности клипа робот возвращается в `Idle` и нейтральное лицо.
 - **Озвучка** — полная запись `Audio/Voices/AV_Robot_Full.mp3` нарезается в `AV_<ID>.wav` (по одному клипу на реплику) скриптом `AssistantAssets.PrepareVoiceClips()`. Границы реплик заданы в `AssistantAssets.VoiceSpecs`; при замене записи удалите сгенерированные `AV_S*.wav` и `Library/AssistantVoiceSegments.txt`, затем пересоберите проект (`Tools/VR Workshop/Build All`). `ProjectDataBuilder` подставляет клипы в `Lines_09.asset`.
+- **Границы реплик** — в записи «Да.» из `S04_OK` звучит до паузы перед «Нужно сочетать…», поэтому `AV_S04_L02` заканчивается на 83,40 с, а `AV_S04_OK` начинается с 83,48 с (клип начинается с «Да.»). Аналогично «Помните:» относится к `S06_L02`: `AV_S06_L01` заканчивается на 125,15 с, `AV_S06_L02` начинается с 125,20 с. Реплики входов этапов (`entryLineIds`) не содержат исходов `*_OK`/`*_FAIL`/`*_END`, а `S01_L03` («Груз слишком тяжёлый…») в S01 запускается только действием `Grabbed` груза `item_load` в `StageFlow.OnInteraction`, а не входом в этап. `ProjectValidator` сверяет длительность каждого клипа с границами `VoiceSpecs` (окно + запас 0,10 с), так что не пересобранные после правки границ клипы ловятся валидатором.
 - **Синхронизация** — `AssistantController` показывает текст и запускает клип одновременно, затем ждёт окончания клипа (и паузы `pauseAfter`), и только после этого появляется следующая реплика.
 - **Обучающий ролик** — `Video/AV_Onboarding.webm` из `sampleproject-main` (`Assets/MRTemplateAssets/Videos/OnboardingVideoMRT.webm`): 1280×720, 24 к/с, 22,46 с, без звуковой дорожки. Префаб `Prefabs/UI/Screen_Video` (Canvas World Space, масштаб 0.001, `ScreenPlacer`, `TrackedDeviceGraphicRaycaster` + `GraphicRaycaster`) содержит `VideoPlayer` (режим `RenderTexture`, цель `RT_VideoTutorial.renderTexture` 1280×720, `playOnAwake = false`), `RawImage` с этой RenderTexture и кнопку `ui_video_skip` «Пропустить». Ролик показывается после нажатия «3D с контроллерами» или «Обычное управление с ПК», когда меню уже скрыто, а управление выбранного режима включено; по `loopPointReached` или нажатию кнопки `IntroVideoController` закрывает экран и вызывает `GameModeController.BeginScenario()` → `StageManager.GoTo(0)`. Если ролика нет или воспроизведение не пошло, экран закрывается сам через 3 с страховки.
 - **Фон** — объект `BackgroundMusic` в сцене: `AudioSource` с `AV_Music_Workshop.mp3` (loop, 2D, громкость 0.16) и `AudioLowPassFilter` (срез 1000 Гц). `BackgroundMusic` плавно поднимает громкость за 1.5 с и играет постоянно, не прерываясь при переходах этапов и рестарте.
@@ -298,6 +313,17 @@ Unity.exe -batchmode -nographics -quit `
 у всех 26 реплик, фоновую музыку (loop, громкость не выше 0,25, Low Pass не выше 1500 Гц), а также
 обучающий ролик: префаб `Screen_Video`, `VideoPlayer` с `AV_Onboarding.webm` 1280×720 в `RenderTexture`,
 `RawImage`, кнопку `ui_video_skip` и то, что `GameModeController` запускает ролик до `_stages.GoTo(0)`.
+Дополнительно проверяются исправления управления и реплик:
+
+- S01: `entryLineIds` не содержит `S01_L03`, а исходы `*_OK`/`*_FAIL`/`*_END` не входят в реплики входа
+  ни одного этапа (запускаются только действиями игрока);
+- XR: OpenXR loader для Standalone, `InitManagerOnStart`, `automaticLoading`/`automaticRunning` и 12
+  включённых профилей контроллеров; `InputActionManager` на XR Origin; `Enable UI Interaction` у
+  `NearFarInteractor`/`XRRayInteractor`; маски `CurveInteractionCaster` и `SphereInteractionCaster`
+  включают слой `Items` (а у дальнего луча — ещё `UI`); `GameModeController` включает симулятор
+  только под `#if UNITY_EDITOR` и без активной гарнитуры;
+- озвучка: длительность каждого клипа совпадает с `VoiceSpecs` (в пределах 0,02 с), то есть клипы
+  пересобраны после правки границ.
 
 Контрольные кадры (запускать без `-nographics`, иначе RenderTexture не создаётся):
 
@@ -319,6 +345,16 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 после чего стартует S01; `Animator` робота без Avatar (Generic) проигрывает `Idle` и реакции,
 эмоции экрана меняются (`Neutral` → `Happy`/`Angry`/`Curious`). Копии контрольных кадров лежат
 в репозитории.
+
+Проверка после исправлений (Play Mode в batchmode, VR-режим с симулятором): `Button_VR` включает
+режим VR и `XR Device Simulator` (в редакторе без гарнитуры), модальность активирует оба
+`NearFarInteractor`; луч правого контроллера наводится на `ui_video_skip` и триггером (`UI Press`)
+нажимает «Пропустить» — стартует S01; в S01 звучат только `S01_L01` и `S01_L02`, затем луч
+правого контроллера наводится на `item_load` (слой `Items`) и `Grip` (`Select`) захватывает груз —
+`InteractionRelay` шлёт `Grabbed`, звучит `S01_L03`, после удержания сценарий переходит на S02.
+Распознавание речи по пересобранным клипам подтверждает: `AV_S04_L02` заканчивается без «Да»,
+`AV_S04_OK` начинается с «Да, нужно сочетать рычаг и блоки…», `AV_S06_L01` — без «Помните»,
+`AV_S06_L02` начинается с «Помните: усилие, путь и скорость связаны».
 
 ![Общий вид мастерской](Docs/preview.png)
 
@@ -343,6 +379,9 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 
 ### Этап 3 — взаимодействия
 - [x] XR Origin с телепортом, snap turn, тегом `MainCamera`, haptic-плеером.
+- [x] XR Plug-in Management и OpenXR настроены (`XrProjectSetup.Apply()`): OpenXR loader для Standalone
+      и профили контроллеров; `NearFarInteractor` видит слой `Items` дальним и ближним захватом,
+      UI нажимается триггером (`UI Press`); симулятор включается только в редакторе без гарнитуры.
 - [x] `InteractionEvent`, `InteractionBus`, `Haptics`, `InteractionRelay`, `ReturnToHome`.
 - [x] `FilteredSocket` + `SocketRelay` для трёх слотов.
 - [x] `ToggleInteractable` для кнопки «Испытание».
@@ -394,6 +433,8 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 ## 10. Отладочные инструменты
 
 - `Tools → VR Workshop → Build All` — полная пересборка контента.
+- `Tools → VR Workshop → Setup XR (OpenXR)` — повторно применить настройку XR Plug-in Management/OpenXR
+  (вызывается и из `BuildAll`).
 - `Tools → VR Workshop → Validate Main Scenes` — проверка сцен.
 - Компонент `StageManager` в инспекторе: кнопки перехода на S01…S06, повтор, сброс.
 - Клавиши `N` / `B` / `F5` в Play Mode.
@@ -427,3 +468,7 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
   есть, но скрывается в runtime, пока в ассете меньше четырёх вариантов.
 - Экраны — отдельные префабы по композиции `Screen_Base`, не Unity prefab variants.
 - Сценарий ограничен этапами 2–5; ТЗ этапов 6–7 в исходных материалах отсутствует.
+- XR настроен для Standalone (Windows): OpenXR loader и профили контроллеров включены для
+  `BuildTargetGroup.Standalone`; отдельные Android-настройки OpenXR не добавлялись.
+- Проверка VR-режима выполнена в редакторе с XR Device Simulator (симулированные `XRSimulatedController`
+  и `TrackedPoseDriver`); в физической гарнитуре прогон не выполнялся.

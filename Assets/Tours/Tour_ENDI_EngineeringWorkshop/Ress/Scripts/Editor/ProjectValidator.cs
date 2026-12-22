@@ -11,8 +11,10 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.Video;
+using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 using Object = UnityEngine.Object;
 
@@ -73,6 +75,7 @@ public static class ProjectValidator
         ValidateHighlights(roots);
         ValidateEnvironment(roots, all);
         ValidateGameModes(roots);
+        ValidateXr(roots);
         ValidateIntroVideo(roots);
         ValidateMotionAndCollisions(roots, all);
         ValidateAudioAndAssistant(roots);
@@ -151,8 +154,18 @@ public static class ProjectValidator
             }
             ids.Add(data.stageId);
             foreach (var lineId in data.entryLineIds)
+            {
                 if (!assistant.HasLine(lineId))
                     Errors.Add($"StageManager {data.stageId}: нет реплики '{lineId}'");
+                // Исходы и финальная реплика запускаются только действиями игрока, а не входом в этап.
+                if (lineId.EndsWith("_OK", StringComparison.Ordinal) || lineId.EndsWith("_FAIL", StringComparison.Ordinal) ||
+                    lineId.EndsWith("_END", StringComparison.Ordinal))
+                    Errors.Add($"StageManager {data.stageId}: реплика '{lineId}' не должна входить в entryLineIds");
+            }
+
+            // S01_L03 («Груз слишком тяжёлый…») звучит только после захвата груза (StageFlow.OnInteraction).
+            if (data.stageId == "S01" && Array.IndexOf(data.entryLineIds ?? Array.Empty<string>(), "S01_L03") >= 0)
+                Errors.Add("StageManager S01: реплика S01_L03 не должна входить в entryLineIds — она звучит после захвата груза");
         }
         if (string.Join(",", ids) != "S01,S02,S03,S04,S05,S06")
             Errors.Add($"Порядок этапов: {string.Join(",", ids)}");
@@ -291,6 +304,10 @@ public static class ProjectValidator
                     Errors.Add($"Реплика '{line.id}': не назначена озвучка");
                 else if (line.audio.length < 0.2f)
                     Errors.Add($"Реплика '{line.id}': слишком короткая озвучка ({line.audio.length:0.00} с)");
+                else if (AssistantAssets.TryGetVoiceDuration(line.id, out float expectedLength) &&
+                         Mathf.Abs(line.audio.length - expectedLength) > 0.02f)
+                    Errors.Add($"Реплика '{line.id}': длительность озвучки {line.audio.length:0.00} с, " +
+                               $"по границам VoiceSpecs ожидалось {expectedLength:0.00} с — клип не пересобран");
             }
         }
 
@@ -765,6 +782,87 @@ public static class ProjectValidator
         if (!roots.SelectMany(r => r.GetComponentsInChildren<Transform>(true))
                 .Any(t => t.name == "XR Device Simulator"))
             Errors.Add("Нет XR Device Simulator");
+    }
+
+    private static void ValidateXr(GameObject[] roots)
+    {
+        foreach (var problem in XrProjectSetup.GetProblems())
+            Errors.Add(problem);
+
+        int itemsLayer = LayerMask.NameToLayer("Items");
+        if (itemsLayer < 0)
+        {
+            Errors.Add("XR: в TagManager нет слоя Items");
+            itemsLayer = 8;
+        }
+
+        int itemsBit = 1 << itemsLayer;
+        int uiBit = 1 << 5;
+
+        var nearFarInteractors = roots.SelectMany(r => r.GetComponentsInChildren<NearFarInteractor>(true)).ToArray();
+        if (nearFarInteractors.Length < 2)
+            Errors.Add($"XR: NearFarInteractor найдено {nearFarInteractors.Length}, ожидались левый и правый контроллеры");
+
+        foreach (var interactor in nearFarInteractors)
+        {
+            if (!interactor.enableUIInteraction)
+                Errors.Add($"XR/{interactor.name}: выключено Enable UI Interaction");
+            if ((interactor.interactionLayers.value & 1) == 0)
+                Errors.Add($"XR/{interactor.name}: Interaction Layers {interactor.interactionLayers.value} не включают слой Default");
+
+            var casters = interactor.GetComponentsInChildren<CurveInteractionCaster>(true);
+            if (casters.Length == 0)
+                Errors.Add($"XR/{interactor.name}: нет CurveInteractionCaster");
+            foreach (var caster in casters)
+            {
+                int mask = caster.raycastMask.value;
+                if ((mask & itemsBit) == 0)
+                    Errors.Add($"XR/{interactor.name}: маска лучей {mask} не включает слой Items ({itemsLayer}) — предметы не видны контроллеру");
+                if ((mask & uiBit) == 0)
+                    Errors.Add($"XR/{interactor.name}: маска лучей {mask} не включает слой UI (5) — кнопки не нажимаются лучом");
+            }
+
+            foreach (var nearCaster in interactor.GetComponentsInChildren<SphereInteractionCaster>(true))
+            {
+                int mask = nearCaster.physicsLayerMask.value;
+                if ((mask & itemsBit) == 0)
+                    Errors.Add($"XR/{interactor.name}: ближний захват (SphereInteractionCaster) с маской {mask} не видит слой Items ({itemsLayer})");
+            }
+        }
+
+        foreach (var ray in roots.SelectMany(r => r.GetComponentsInChildren<XRRayInteractor>(true)))
+        {
+            if (!ray.enableUIInteraction)
+                Errors.Add($"XR/{ray.name}: выключено Enable UI Interaction");
+            int mask = ray.raycastMask.value;
+            if ((mask & itemsBit) == 0)
+                Errors.Add($"XR/{ray.name}: маска лучей {mask} не включает слой Items ({itemsLayer})");
+        }
+
+        var origin = roots.SelectMany(r => r.GetComponentsInChildren<XROrigin>(true)).FirstOrDefault();
+        if (origin == null)
+        {
+            Errors.Add("XR: нет XR Origin");
+        }
+        else
+        {
+            var inputActions = origin.GetComponentInChildren<InputActionManager>(true);
+            if (inputActions == null || inputActions.actionAssets == null ||
+                !inputActions.actionAssets.Any(a => a != null))
+                Errors.Add("XR Origin: нет InputActionManager с действиями ввода XRI");
+        }
+
+        var modeScript = AssetDatabase.FindAssets("GameModeController t:MonoScript")
+            .Select(AssetDatabase.GUIDToAssetPath)
+            .Select(AssetDatabase.LoadAssetAtPath<MonoScript>)
+            .FirstOrDefault(m => m != null && m.GetClass() == typeof(GameModeController));
+        if (modeScript != null)
+        {
+            string source = File.ReadAllText(AssetDatabase.GetAssetPath(modeScript));
+            if (!source.Contains("ShouldUseSimulator") || !source.Contains("!XRSettings.isDeviceActive") ||
+                !source.Contains("#if UNITY_EDITOR"))
+                Errors.Add("GameModeController: XR Device Simulator должен включаться только в редакторе без активной гарнитуры");
+        }
     }
 
     private static void ValidateIntroVideo(GameObject[] roots)

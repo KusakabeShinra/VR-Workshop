@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.XR;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 
@@ -85,8 +86,10 @@ public class GameModeController : MonoBehaviour
         Mode = mode;
         bool vr = mode == GameMode.Vr;
 
+        bool useSimulator = ShouldUseSimulator(vr);
+
         if (_menuCanvas != null) _menuCanvas.gameObject.SetActive(false);
-        if (_simulator != null) _simulator.SetActive(vr);
+        if (_simulator != null) _simulator.SetActive(useSimulator);
 
         if (_xrObjects != null)
             foreach (var obj in _xrObjects)
@@ -108,7 +111,9 @@ public class GameModeController : MonoBehaviour
         Cursor.visible = true;
 
         Debug.Log(vr
-            ? "[GameMode] Выбран режим VR-контроллеров (XR Device Simulator включён)."
+            ? (useSimulator
+                ? "[GameMode] Выбран режим VR-контроллеров (XR Device Simulator включён)."
+                : "[GameMode] Выбран режим VR-контроллеров (OpenXR, реальные контроллеры).")
             : "[GameMode] Выбран режим ПК: WASD, обзор — ПКМ, взаимодействие — ЛКМ.", this);
 
         if (_introVideo != null)
@@ -120,6 +125,20 @@ public class GameModeController : MonoBehaviour
         {
             BeginScenario();
         }
+    }
+
+    /// <summary>
+    /// XR Device Simulator нужен только в редакторе и только когда нет активной VR-гарнитуры:
+    /// в сборке с OpenXR он добавлял бы виртуальные устройства и конфликтовал с реальными контроллерами.
+    /// </summary>
+    private static bool ShouldUseSimulator(bool vr)
+    {
+        if (!vr) return false;
+#if UNITY_EDITOR
+        return !XRSettings.isDeviceActive;
+#else
+        return false;
+#endif
     }
 
     private void BeginScenario()

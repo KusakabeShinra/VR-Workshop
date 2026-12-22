@@ -17,6 +17,5 @@ MonoBehaviour:
   entryLineIds:
   - S01_L01
   - S01_L02
-  - S01_L03
   highlightIds:
   - hl_item_load

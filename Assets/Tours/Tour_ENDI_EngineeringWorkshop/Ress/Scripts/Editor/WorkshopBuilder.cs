@@ -16,6 +16,7 @@ using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
+using UnityEngine.XR.Interaction.Toolkit.Interactors.Casters;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 using Object = UnityEngine.Object;
@@ -79,6 +80,7 @@ public static class WorkshopBuilder
             BuilderPaths.EnsureFonts();
             AssistantAssets.PrepareAll();
             ProjectDataBuilder.Build();
+            XrProjectSetup.Apply();
 
             _itemsLayer = EnsureLayer("Items");
             _materials = CreateMaterials();
@@ -1246,8 +1248,33 @@ public static class WorkshopBuilder
                 cameraOffset.localPosition = offsetPosition;
             }
 
+            // В Starter Assets у NearFarInteractor маска лучей по умолчанию = Default + UI,
+            // поэтому детали и груз на слое Items были невидимы для контроллеров.
+            // Включаем также слой Items для ближнего и дальнего захвата и для телепорта.
+            int raycastMask = (1 << 0) | (1 << 5) | (1 << _itemsLayer);
+            foreach (var caster in origin.GetComponentsInChildren<CurveInteractionCaster>(true))
+            {
+                caster.raycastMask = raycastMask;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(caster);
+            }
+            // Ближний захват (SphereInteractionCaster) в Starter Assets тоже ищет только Default —
+            // включаем в его маску слой Items, иначе вблизи предметы не берутся.
+            foreach (var nearCaster in origin.GetComponentsInChildren<SphereInteractionCaster>(true))
+            {
+                nearCaster.physicsLayerMask = raycastMask;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(nearCaster);
+            }
+            foreach (var nearFar in origin.GetComponentsInChildren<NearFarInteractor>(true))
+            {
+                nearFar.enableUIInteraction = true;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(nearFar);
+            }
             foreach (var ray in origin.GetComponentsInChildren<XRRayInteractor>(true))
+            {
                 ray.enableUIInteraction = true;
+                ray.raycastMask = raycastMask;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(ray);
+            }
 
             refs.Origin = origin;
             refs.Camera = origin.GetComponentInChildren<Camera>(true);

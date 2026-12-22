@@ -97,19 +97,38 @@ public static class AssistantAssets
         new("S03_OK", 59.880f, 65.490f),
         new("S03_FAIL", 65.930f, 70.580f),
         new("S04_L01", 71.050f, 76.050f),
-        new("S04_L02", 76.500f, 83.920f),
-        new("S04_OK", 84.200f, 89.960f),
+        // «Да.» из S04_OK звучит в полной записи раньше — до паузы перед «Нужно сочетать…»,
+        // поэтому граница сдвинута: иначе «Да» попадало в конец AV_S04_L02.wav.
+        new("S04_L02", 76.500f, 83.400f),
+        new("S04_OK", 83.480f, 89.960f),
         new("S04_FAIL", 90.340f, 95.030f),
         new("S05_L01", 95.450f, 103.160f),
         new("S05_L02", 103.570f, 110.430f),
         new("S05_OK", 110.860f, 114.060f),
         new("S05_FAIL", 114.480f, 119.780f),
-        new("S06_L01", 120.200f, 125.850f),
-        new("S06_L02", 126.090f, 128.730f),
+        // «Помните:» относится к S06_L02 и в записи начинается до паузы перед «усилие, путь…».
+        new("S06_L01", 120.200f, 125.150f),
+        new("S06_L02", 125.200f, 128.730f),
         new("S06_OK", 129.160f, 133.360f),
         new("S06_FAIL", 133.720f, 136.540f),
         new("S06_END", 136.990f, 142.020f)
     };
+
+    /// <summary>Запас тишины с каждой стороны при нарезке реплики из полной записи.</summary>
+    public const float VoicePadSeconds = 0.05f;
+
+    /// <summary>Ожидаемая длительность клипа реплики по границам VoiceSpecs (с запасом по краям).</summary>
+    public static bool TryGetVoiceDuration(string lineId, out float duration)
+    {
+        foreach (var spec in VoiceSpecs)
+        {
+            if (spec.id != lineId) continue;
+            duration = spec.end - spec.start + VoicePadSeconds * 2f;
+            return true;
+        }
+        duration = 0f;
+        return false;
+    }
 
     public static void PrepareAll()
     {
@@ -335,8 +354,7 @@ public static class AssistantAssets
                 return;
             }
 
-            const float padSeconds = 0.05f;
-            int padSamples = Mathf.RoundToInt(padSeconds * frequency);
+            int padSamples = Mathf.RoundToInt(VoicePadSeconds * frequency);
             int fadeSamples = Mathf.Max(1, Mathf.RoundToInt(0.008f * frequency));
 
             foreach (var spec in VoiceSpecs)

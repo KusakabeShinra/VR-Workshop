@@ -103,7 +103,7 @@ public static class ProjectDataBuilder
     {
         Stages = new[]
         {
-            Stage("S01", "Знакомство с задачей", new[] { "S01_L01", "S01_L02", "S01_L03" },
+            Stage("S01", "Знакомство с задачей", new[] { "S01_L01", "S01_L02" },
                 new[] { "hl_item_load" }),
             Stage("S02", "Опыт с рычагом", new[] { "S02_L01", "S02_L02" },
                 new[] { "hl_item_lever_near", "hl_item_lever_far", "hl_socket_slot_1", "hl_btn_test",
