@@ -20,6 +20,7 @@ public class PlacementFieldController : MonoBehaviour
     private InputAction _gripAction;
     private XRBaseInteractor[] _interactors = Array.Empty<XRBaseInteractor>();
     private bool _hintsVisible;
+    private bool _gripHeld;
 
     public bool HintsVisible => _hintsVisible;
 
@@ -49,6 +50,7 @@ public class PlacementFieldController : MonoBehaviour
     private void OnDisable()
     {
         _gripAction?.Disable();
+        _gripHeld = false;
         ShowFor(null, false);
     }
 
@@ -70,11 +72,18 @@ public class PlacementFieldController : MonoBehaviour
 
         if (!_gripAction.IsPressed())
         {
+            _gripHeld = false;
             if (_hintsVisible) ShowFor(null, false);
             return;
         }
 
-        RefreshInteractors();
+        // Список активных интеракторов обновляем один раз на нажатие Grip, а не каждый кадр.
+        if (!_gripHeld)
+        {
+            _gripHeld = true;
+            RefreshInteractors();
+        }
+
         var candidate = FindCandidate();
         ShowFor(candidate, candidate != null);
     }

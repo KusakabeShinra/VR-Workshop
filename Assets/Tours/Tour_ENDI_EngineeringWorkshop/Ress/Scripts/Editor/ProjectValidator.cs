@@ -10,6 +10,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using UnityEngine.Video;
 using UnityEngine.XR.Interaction.Toolkit.Inputs;
@@ -794,6 +796,35 @@ public static class ProjectValidator
     {
         foreach (var problem in XrProjectSetup.GetProblems())
             Errors.Add(problem);
+        foreach (var problem in GraphicsProjectSetup.GetProblems())
+            Errors.Add(problem);
+
+        var mainCamera = roots.SelectMany(r => r.GetComponentsInChildren<Camera>(true))
+            .FirstOrDefault(c => c != null && c.CompareTag("MainCamera"));
+        if (mainCamera == null)
+        {
+            Errors.Add("Графика: нет камеры с тегом MainCamera");
+        }
+        else
+        {
+            var cameraData = mainCamera.GetComponent<UniversalAdditionalCameraData>();
+            if (cameraData == null)
+            {
+                Errors.Add("Графика: у Main Camera нет UniversalAdditionalCameraData");
+            }
+            else
+            {
+                if (!cameraData.renderPostProcessing)
+                    Errors.Add("Графика: у Main Camera выключена постобработка");
+                if (cameraData.antialiasing != AntialiasingMode.SubpixelMorphologicalAntiAliasing)
+                    Errors.Add($"Графика: у Main Camera сглаживание {cameraData.antialiasing}, ожидалось SMAA");
+            }
+        }
+
+        var volumes = roots.SelectMany(r => r.GetComponentsInChildren<Volume>(true)).ToArray();
+        if (!volumes.Any(v => v != null && v.isGlobal && v.sharedProfile != null &&
+                             AssetDatabase.GetAssetPath(v.sharedProfile) == GraphicsProjectSetup.PostProfilePath))
+            Errors.Add($"Графика: Global Volume не использует пост-профиль {GraphicsProjectSetup.PostProfilePath}");
 
         // D3D12 в редакторе/сборке под Windows давал падение «Device removed» при исчерпании
         // Non-Local memory в Play Mode; проект зафиксирован на Direct3D 11.

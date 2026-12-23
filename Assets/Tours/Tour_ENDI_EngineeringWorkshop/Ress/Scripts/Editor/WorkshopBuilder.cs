@@ -83,6 +83,7 @@ public static class WorkshopBuilder
         {
             BuilderPaths.EnsureAllFolders();
             BuilderPaths.EnsureFonts();
+            GraphicsProjectSetup.Apply();
             AssistantAssets.PrepareAll();
             ProjectDataBuilder.Build();
             XrProjectSetup.Apply();
@@ -167,19 +168,24 @@ public static class WorkshopBuilder
                 Color.white, 0f, 0.3f, 2f),
             Crate = BuilderPaths.GetOrCreateTexturedMaterial("M_Crate",
                 BuilderPaths.ImportedWorkshop + "/WoodBox/texures/Material.001_baseColor.jpeg",
-                new Color(0.55f, 0.38f, 0.24f), 0.05f, 0.35f),
+                new Color(0.55f, 0.38f, 0.24f), 0.05f, 0.35f, 1f,
+                BuilderPaths.ImportedWorkshop + "/WoodBox/texures/Material.001_normal.png"),
             Lever = BuilderPaths.GetOrCreateTexturedMaterial("M_Lever",
                 BuilderPaths.ImportedWorkshop + "/Lever/aiStandardSurface1_baseColor.png",
-                Color.white, 0.25f, 0.4f),
+                Color.white, 0.25f, 0.4f, 1f,
+                BuilderPaths.ImportedWorkshop + "/Lever/aiStandardSurface1_normal.png"),
             Gear = BuilderPaths.GetOrCreateTexturedMaterial("M_Gear",
                 BuilderPaths.ImportedWorkshop + "/Workshop/textures/MetalBar_1001_BaseColor.png",
-                new Color(0.62f, 0.65f, 0.7f), 0.7f, 0.55f),
+                new Color(0.62f, 0.65f, 0.7f), 0.7f, 0.55f, 1f,
+                BuilderPaths.ImportedWorkshop + "/Workshop/textures/MetalBar_1001_Normal.png"),
             Rope = BuilderPaths.GetOrCreateTexturedMaterial("M_Rope",
                 BuilderPaths.ImportedWorkshop + "/Workshop/Rope/Rope_Rope_2_BaseColor.png",
-                Color.white, 0f, 0.2f, 3f),
+                Color.white, 0f, 0.2f, 3f,
+                BuilderPaths.ImportedWorkshop + "/Workshop/Rope/Rope_Rope_2_Normal.png"),
             Ceiling = BuilderPaths.GetOrCreateTexturedMaterial("M_Ceiling",
                 BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_BaseColor.png",
-                new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f),
+                new Color(0.35f, 0.31f, 0.27f), 0f, 0.12f, 6f,
+                BuilderPaths.ImportedWorkshop + "/Workshop/textures/BigWoodPanel_1001_Normal.png"),
             AssistantRobot = BuilderPaths.GetOrCreateTexturedMaterial("M_AssistantRobot",
                 AssistantAssets.BaseColorPath, Color.white, 1f, 1f),
             AssistantRobotScreen = GetOrCreateAssistantScreenMaterial(),
@@ -618,8 +624,10 @@ public static class WorkshopBuilder
     {
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-        RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.16f, 0.17f, 0.20f);
+        RenderSettings.ambientMode = AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = new Color(0.32f, 0.37f, 0.44f);
+        RenderSettings.ambientEquatorColor = new Color(0.23f, 0.25f, 0.30f);
+        RenderSettings.ambientGroundColor = new Color(0.17f, 0.17f, 0.18f);
         RenderSettings.fog = false;
 
         var roomRoot = new GameObject("Workshop").transform;
@@ -817,7 +825,8 @@ public static class WorkshopBuilder
         volume.isGlobal = true;
         volume.priority = 0f;
         volume.weight = 1f;
-        volume.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
+        volume.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(GraphicsProjectSetup.PostProfilePath)
+                               ?? AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
     }
 
     private static GameObject CreateInvisibleCollider(Transform parent, string name, Vector3 position, Vector3 size)
@@ -1376,6 +1385,20 @@ public static class WorkshopBuilder
 
             refs.Origin = origin;
             refs.Camera = origin.GetComponentInChildren<Camera>(true);
+            if (refs.Camera != null)
+            {
+                // Постобработка (ACES/Bloom/цветокоррекция) и SMAA на камере игрока.
+                var cameraData = refs.Camera.GetComponent<UniversalAdditionalCameraData>();
+                if (cameraData == null) cameraData = refs.Camera.gameObject.AddComponent<UniversalAdditionalCameraData>();
+                cameraData.renderPostProcessing = true;
+                cameraData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+                cameraData.antialiasingQuality = AntialiasingQuality.High;
+                cameraData.dithering = true;
+                cameraData.stopNaN = true;
+                cameraData.renderShadows = true;
+                cameraData.volumeLayerMask = ~0;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(cameraData);
+            }
             refs.CharacterController = origin.GetComponent<CharacterController>();
             refs.Modality = origin.GetComponent<XRInputModalityManager>();
             if (cameraOffset != null)

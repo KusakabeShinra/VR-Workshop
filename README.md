@@ -74,6 +74,13 @@ OpenXR и реальные контроллеры.
   (Player Settings → Graphics APIs, `ProjectSettings/ProjectSettings.asset`). Direct3D 12 в Play Mode
   на этой конфигурации давал падение `d3d12: Device removed` при исчерпании Non-Local memory
   (см. раздел 8); валидатор проверяет, что настройка не сброшена
+- Графика (настраивается `GraphicsProjectSetup.Apply()`, вызывается из `BuildAll`): Forward+,
+  HDR, **MSAA 4x** в URP и **SMAA High** на камере игрока, Render Scale 1.0, мягкие тени 4096
+  (High, 4 каскада, дистанция 30 м), SSAO, HDR-цветокоррекция; постобработка `Global Volume`
+  через профиль `Data/Visual/VP_WorkshopPost.asset` (Tonemapping ACES, Bloom, Color Adjustments,
+  White Balance, Vignette); у текстур анизотропия 8x и Trilinear, normal-карты импортированы
+  как Normal Map; в качестве PC — VSync и Anti Aliasing 4x. Лишний проход Opaque Texture
+  отключён (подробнее — раздел 7.3)
 
 Сэмплы XRI лежат в `Assets/Samples/XR Interaction Toolkit/3.7.0`:
 `Starter Assets` (XR Origin) и `XR Device Simulator`.
@@ -170,6 +177,7 @@ Assets/
       Rules/        Rules_S02, Rules_S03, Rules_Lift, Rules_S06
       Questions/    Questions_09
       Results/      Result_09
+      Visual/       VP_WorkshopPost.asset — профиль постобработки (ACES, Bloom, цветокоррекция)
     Prefabs/
       Assistant/    Assistant
       Interactables/SM_ItemLeverNear, SM_ItemLeverFar, SM_ItemGearSmallBig,
@@ -192,8 +200,8 @@ Assets/
       UI/           UIScreen, ScreenPlacer, QuestionScreen, JournalScreen, ResultScreen,
                     IntroVideoController, …
       Editor/       WorkshopBuilder, BuilderPaths, ProjectDataBuilder, ProjectValidator,
-                    AssistantAssets, XrProjectSetup, ImportedAssetInspector, ImportedPreview,
-                    ScenePreview, StageManagerEditor
+                    AssistantAssets, XrProjectSetup, GraphicsProjectSetup, ImportedAssetInspector,
+                    ImportedPreview, ScenePreview, StageManagerEditor
   Samples/XR Interaction Toolkit/3.7.0/
   XR/               XRGeneralSettingsPerBuildTarget, OpenXR Package Settings, Loaders/OpenXRLoader
 ```
@@ -312,6 +320,65 @@ Assets/
 вариант гаснет, а текст показывает «Неверно». Верный ответ подсвечивается зелёным
 и сопровождается словом «Верно». Кнопка «Далее» появляется после ответа.
 
+### 7.3. Графика и производительность
+
+**Почему картинка была «пиксельной».** В URP-ассете стоял `MSAA = 1` (фактически выключен),
+у камеры игрока не было `UniversalAdditionalCameraData` с антиалиасингом (сглаживание `None`),
+постобработка не была подключена (`Global Volume` ссылался на пустой `SampleSceneProfile`),
+освещение было плоским (`AmbientMode.Flat`, 0.16/0.17/0.20), а у 171 текстуры стояли билинейная
+фильтрация без анизотропии (`aniso = 1`) и не все normal-карты были импортированы как Normal Map
+(`WoodBox/Material.001_normal`, `Rope_Rope_2_Normal`, `aiStandardSurface1_normal` и др. шли как
+обычные цветные текстуры и не подключались к материалам). В результате рёбра геометрии и буквы
+на мировых Canvas «лестнили», а материалы выглядели плоско.
+
+**Что настроено** (`GraphicsProjectSetup.cs`, меню `Tools → VR Workshop → Apply Graphics Quality`,
+вызывается первым шагом `WorkshopBuilder.BuildAll`; повторный вызов идемпотентен):
+
+- `Assets/Settings/PC_RPAsset.asset`: `MSAA 4x`, `RenderScale 1.0`, HDR, мягкие тени
+  `4096 / High / 4 каскада / 30 м`, HDR-цветокоррекция (LUT 32), SRP Batcher;
+  отключён лишний проход `Opaque Texture` (нужен только depth — SSAO работает по DepthNormals);
+- `Assets/Settings/PC_Renderer.asset`: Forward+ и SSAO (Intensity 0.55, Radius 0.45,
+  DirectLightingStrength 0.3, High blur);
+- камера игрока в каждой сцене (`XR Origin → Main Camera`): добавлен `UniversalAdditionalCameraData` —
+  `Render Post Processing = On`, `Antialiasing = SMAA High`, Dithering, Stop NaN, маска Volume `All`;
+- `Data/Visual/VP_WorkshopPost.asset` (назначен `Global Volume`): Tonemapping **ACES**,
+  Bloom (threshold 1.0, intensity 0.3, scatter 0.65, high quality), Color Adjustments
+  (postExposure +0.4, contrast +5, saturation +8), White Balance (+4), Vignette 0.12;
+- `WorkshopBuilder.CreateRoom`: объёмный ambient `Trilight` (небо 0.32/0.37/0.44,
+  горизонт 0.23/0.25/0.30, низ 0.17/0.17/0.18) вместо плоского — у потолка и пола появился объём;
+- `ProjectSettings/QualitySettings.asset` (уровень **PC**): VSync = 1, Anti Aliasing = 4x
+  (для built-in), анизотропная фильтрация = Force Enable, LOD bias = 2;
+- текстуры `Workshop1` и `Art/Textures/Assistant`: `anisoLevel = 8`, `FilterMode.Trilinear`,
+  normal-карты — `TextureImporterType.NormalMap` с выключенным sRGB;
+- `BuilderPaths.GetOrCreateTexturedMaterial` получил параметр `normalPath`: материалы `M_Crate`,
+  `M_Lever`, `M_Gear`, `M_Rope`, `M_Ceiling` теперь используют normal-карты (`_BumpMap`,
+  ключ `_NORMALMAP`), поэтому рельеф досок, ящика, металла и каната читается при боковом свете.
+
+**Производительность.** Замер в Play Mode (D3D11, VR-режим с симулятором, `Main_Stage5`, этап S01,
+Game view 1101×506, VSync 1, RTX 2050):
+
+| Состояние | avg кадра | FPS | draw calls / batches / setPass | треуг. |
+| --- | --- | --- | --- | --- |
+| до правок графики (MSAA off, без поста) | 3,7–4,2 мс | 238–270 | 617 / 584 / 39 | 177 888 |
+| после правок (MSAA 4x + SMAA High + ACES/Bloom/SSAO) | 4,1–5,0 мс | 200–241 | 637 / 604 / 61 | 177 908 |
+
+То есть полный набор сглаживания и постобработки при 637 draw calls стоит примерно
+0,2–0,8 мс на кадр в разрешении Game view — запас по FPS остаётся большим, а VSync = 1 даёт
+ровный каденс без «рваных» кадров. Что сделано, чтобы не просадить кадры:
+
+- отключён проход Opaque Texture (в сцене он никем не использовался — только лишняя копия кадра);
+- SSAO работает в одном проходе DepthNormals (`Source = DepthNormals`, `AfterOpaque = off`,
+  `Downsample = off`), а не по отдельной depth-текстуре;
+- `PlacementFieldController` обновляет список активных интеракторов один раз на нажатие `Grip`,
+  а не каждый кадр (раньше `FindObjectsByType` вызывался в `Update` всё время удержания);
+- включён SRP Batcher, статическая геометрия помечена Static (278 объектов);
+- в `ReturnToHome` и `LoadMover` скорости кинематических тел не трогаются, пока тело кинематическое.
+
+Если нужен запас на слабом железе, крутите в первую очередь `GraphicsProjectSetup.cs`:
+`m_MSAA` (4 → 2), `antialiasingQuality` (High → Medium), `m_MainLightShadowmapResolution`
+(4096 → 2048), `bloom.intensity`. После правки — `BuildAll` (или `Apply Graphics Quality`
+и пересборка сцен) и `ValidateAll`.
+
 ## 8. Сборка сцены и проверка
 
 Сцена и данные собираются редакторным скриптом:
@@ -362,6 +429,13 @@ Unity.exe -batchmode -nographics -quit `
   `PlacementFieldController` (3 гнезда и камера) и разметка `LoadField` с подписью;
 - графика Windows: для `StandaloneWindows64` выключен автоматический выбор API и задан только
   `Direct3D11` (без D3D12);
+- графика и постобработка: `MSAA 4x`, `RenderScale = 1`, `Opaque Texture` выключена,
+  карта теней ≥ 4096, цветокоррекция в HDR; в `VP_WorkshopPost` включены Tonemapping ACES,
+  Bloom и Color Adjustments; SSAO активен (Intensity ≥ 0,5); в качестве PC стоят Anti Aliasing 4x,
+  VSync = 1, анизотропия Force Enable; у `Main Camera` в каждой сцене есть
+  `UniversalAdditionalCameraData` с включённой постобработкой и SMAA, а `Global Volume`
+  ссылается на `VP_WorkshopPost`; у ключевых текстур анизотропия 8x / Trilinear, normal-карта
+  `WoodBox` импортирована как Normal Map;
 - озвучка: длительность каждого клипа совпадает с `VoiceSpecs` (в пределах 0,02 с), то есть клипы
   пересобраны после правки границ.
 
@@ -376,6 +450,16 @@ kinematic body` в `ReturnToHome` и `LoadMover`. Проверено: 4 сцен
 подсветка, реплики/эффекты, переходы этапов, сборка и испытания в S05) держат GPU-память стабильно
 (≈0,3 ГБ).
 
+Проверка подъёма графики: `WorkshopBuilder.BuildAll` (вызывает `GraphicsProjectSetup.Apply()`),
+затем `ProjectValidator.ValidateAll` — 4 сцены, 0 ошибок и 0 предупреждений (включая новые проверки
+графики из списка выше). Play Mode (D3D11, VR-режим, Game view 1101×506): после выбора VR и пропуска
+ролика стартует S01, у `Main Camera` `post=True`, `aa=SubpixelMorphologicalAntiAliasing`, `msaa=4`,
+`colorSpace=Linear`; ошибок и исключений в логе нет; среднее время кадра 4,1–5,0 мс (200–241 FPS)
+при 637 draw calls / 604 batches / 61 setPass; нажатие `G` (`Grip`) без наведённого механизма
+не показывает поле-окантовку и не бросает исключений. Контрольные кадры `Docs/preview.png`,
+`Docs/preview_bench.png`, `Docs/preview_ui.png` пересняты через `ScenePreview` с постобработкой,
+SMAA и MSAA 4x.
+
 Контрольные кадры (запускать без `-nographics`, иначе RenderTexture не создаётся):
 
 ```powershell
@@ -389,6 +473,9 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 `ScenePreview.Capture` сохраняет общий вид сцены и крупный план верстака
 (дополнительно в Temp пишутся виды левой и правой стены, рычагов и крана),
 `ScenePreview.CaptureUi` — экран вопроса с реальными текстами на расстоянии 1,5 м.
+Оба рендерят кадр с теми же настройками, что и камера игрока: HDR-постобработка (ACES/Bloom),
+SMAA High и MSAA 4x, поэтому контрольные кадры в `Docs/preview*.png` показывают итоговую
+картинку игры.
 Последняя проверка после замены робота и добавления видео: 4 сцены, 0 ошибок и 0 предупреждений,
 в каждой сцене 304 коллайдера (275 из них `MeshCollider`). Ролик проверяется в Play Mode без
 `-nographics` (в `-nographics` `VideoPlayer` не выводит кадры): после выбора режима он играет
@@ -497,6 +584,9 @@ Unity.exe -batchmode -quit -projectPath "C:\...\VR_Workshop" `
 - `Tools → VR Workshop → Build All` — полная пересборка контента.
 - `Tools → VR Workshop → Setup XR (OpenXR)` — повторно применить настройку XR Plug-in Management/OpenXR
   (вызывается и из `BuildAll`).
+- `Tools → VR Workshop → Apply Graphics Quality` — повторно применить настройки графики
+  (URP MSAA/SMAA/тени, пост-профиль `VP_WorkshopPost`, QualitySettings, анизотропия и normal-карты;
+  вызывается и из `BuildAll`).
 - `Tools → VR Workshop → Validate Main Scenes` — проверка сцен.
 - Компонент `StageManager` в инспекторе: кнопки перехода на S01…S06, повтор, сброс.
 - Клавиши `N` / `B` / `F5` в Play Mode.

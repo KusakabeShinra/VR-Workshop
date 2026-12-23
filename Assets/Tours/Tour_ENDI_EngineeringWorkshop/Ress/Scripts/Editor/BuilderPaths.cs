@@ -133,7 +133,7 @@ public static class BuilderPaths
     }
 
     public static Material GetOrCreateTexturedMaterial(string fileName, string texturePath, Color tint,
-        float metallic = 0f, float smoothness = 0.35f, float tiling = 1f)
+        float metallic = 0f, float smoothness = 0.35f, float tiling = 1f, string normalPath = null)
     {
         string path = Materials + "/" + fileName + ".mat";
         var material = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -161,6 +161,26 @@ public static class BuilderPaths
                 material.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
             if (material.HasProperty("_MainTex"))
                 material.SetTextureScale("_MainTex", new Vector2(tiling, tiling));
+        }
+
+        if (!string.IsNullOrEmpty(normalPath))
+        {
+            var normal = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath);
+            if (normal != null && material.HasProperty("_BumpMap"))
+            {
+                material.SetTexture("_BumpMap", normal);
+                if (material.HasProperty("_BumpScale")) material.SetFloat("_BumpScale", 1f);
+                material.EnableKeyword("_NORMALMAP");
+            }
+            else if (normal == null)
+            {
+                Debug.LogWarning($"[Builder] Не найдена normal-карта {normalPath} для материала {fileName}");
+            }
+        }
+        else if (material.HasProperty("_BumpMap"))
+        {
+            material.SetTexture("_BumpMap", null);
+            material.DisableKeyword("_NORMALMAP");
         }
 
         EditorUtility.SetDirty(material);

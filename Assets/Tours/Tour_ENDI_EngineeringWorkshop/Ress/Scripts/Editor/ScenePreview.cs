@@ -23,7 +23,7 @@ public static class ScenePreview
         var root = new GameObject("PreviewCamera");
         var camera = root.AddComponent<Camera>();
         var data = root.AddComponent<UniversalAdditionalCameraData>();
-        data.renderShadows = true;
+        ConfigureCameraData(data);
         camera.clearFlags = CameraClearFlags.Skybox;
         camera.fieldOfView = 70f;
         camera.nearClipPlane = 0.03f;
@@ -59,10 +59,32 @@ public static class ScenePreview
         Debug.Log($"[Preview] Сохранён {CraneOutput}");
     }
 
+    /// <summary>
+    /// Контрольные кадры рендерятся с теми же настройками, что и камера игрока:
+    /// HDR-постобработка (ACES/Bloom/цветокоррекция), SMAA High и MSAA 4x.
+    /// </summary>
+    private static void ConfigureCameraData(UniversalAdditionalCameraData data)
+    {
+        data.renderShadows = true;
+        data.renderPostProcessing = true;
+        data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+        data.antialiasingQuality = AntialiasingQuality.High;
+        data.dithering = true;
+        data.stopNaN = true;
+        data.volumeLayerMask = ~0;
+    }
+
+    private static RenderTexture CreateTarget()
+    {
+        var target = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+        target.Create();
+        return target;
+    }
+
     private static void RenderTo(Camera camera, Vector3 position, Quaternion rotation, string path)
     {
         camera.transform.SetPositionAndRotation(position, rotation);
-        var asset = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
+        var asset = CreateTarget();
         camera.targetTexture = asset;
 
         // Первый кадр в batchmode может быть с неинициализированной ambient-пробой.
@@ -77,6 +99,7 @@ public static class ScenePreview
 
         RenderTexture.active = null;
         camera.targetTexture = null;
+        asset.Release();
         Object.DestroyImmediate(asset);
         Object.DestroyImmediate(texture);
     }
@@ -135,7 +158,7 @@ public static class ScenePreview
         var root = new GameObject("PreviewUiCamera");
         var camera = root.AddComponent<Camera>();
         var data = root.AddComponent<UniversalAdditionalCameraData>();
-        data.renderShadows = true;
+        ConfigureCameraData(data);
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(0.06f, 0.07f, 0.09f);
         camera.fieldOfView = 60f;
@@ -143,7 +166,7 @@ public static class ScenePreview
         camera.farClipPlane = 100f;
         root.transform.SetPositionAndRotation(new Vector3(0f, 1.6f, 1f), Quaternion.identity);
 
-        var asset = new RenderTexture(1600, 900, 24, RenderTextureFormat.ARGB32);
+        var asset = CreateTarget();
         camera.targetTexture = asset;
         // Первый кадр после открытия сцены в batchmode может прийти с неинициализированной
         // ambient-пробой и красным оттенком. Второй кадр стабилен.
@@ -159,6 +182,7 @@ public static class ScenePreview
         RenderTexture.active = null;
         camera.targetTexture = null;
         Object.DestroyImmediate(root);
+        asset.Release();
         Object.DestroyImmediate(asset);
         Object.DestroyImmediate(texture);
         Debug.Log($"[Preview] Сохранён {UiOutput}");
